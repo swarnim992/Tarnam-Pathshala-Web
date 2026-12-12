@@ -3,16 +3,16 @@ import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ClassroomManager, type Classroom, type Teacher } from "./classroom-manager";
-import { LoadingScreen } from "@/app/loading-screen";
+import { TeacherContentLoading } from "@/app/teacher/loading-content";
 
 type ApiList<T> = { data: T[] };
 type ApiEnvelope<T> = { data: T };
 
 export default function AdminClassroomsPage(props: {
-  searchParams: Promise<{ error?: string; saved?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; tab?: string }>;
 }) {
   return (
-    <Suspense fallback={<LoadingScreen title="Opening classroom management" description="Loading the classroom list and teaching teams." />}>
+    <Suspense fallback={<TeacherContentLoading label="admin section" />}>
       <AdminClassroomsContent {...props} />
     </Suspense>
   );
@@ -21,7 +21,7 @@ export default function AdminClassroomsPage(props: {
 async function AdminClassroomsContent({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; saved?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; tab?: string }>;
 }) {
   await io();
   let supabase;
@@ -72,5 +72,5 @@ async function AdminClassroomsContent({
   }
 
   const params = await searchParams;
-  return <ClassroomManager classrooms={classrooms} teachers={teachers} errorMessage={errorMessage} actionError={params.error} saved={params.saved === "1"} />;
+  return <ClassroomManager classrooms={classrooms} teachers={teachers} errorMessage={errorMessage} actionError={params.error} saved={params.saved === "1"} tab={params.tab ?? "classrooms"} />;
 }
