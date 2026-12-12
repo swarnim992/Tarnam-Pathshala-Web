@@ -1,0 +1,24 @@
+﻿from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    database_url: str
+    supabase_url: str
+    supabase_service_role_key: str | None = None
+    supabase_jwt_secret: str | None = None
+    supabase_jwt_issuer: str | None = None
+    cors_origins: str = "http://localhost:3000"
+    student_otp_enabled: bool = False
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @property
+    def jwt_issuer(self) -> str:
+        return self.supabase_jwt_issuer or f"{self.supabase_url.rstrip('/')}/auth/v1"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

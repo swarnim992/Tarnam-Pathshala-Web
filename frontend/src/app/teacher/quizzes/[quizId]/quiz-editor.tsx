@@ -1,0 +1,60 @@
+﻿"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useActionState } from "react";
+import { deleteQuestionDraft, deleteTextSource, endQuiz, publishQuiz, saveQuestionDraft, saveTextSource, type ActionState } from "@/app/actions";
+
+export type EditorQuiz = { id: string; title: string; description: string | null; language: string; chapter: string | null; status: string; version: number; current_version_id: string | null; starts_at: string | null; ended_at: string | null };
+export type EditorOption = { id: string; key: string; text: string; is_correct: boolean };
+export type EditorQuestion = { id: string; position: number; source_id: string | null; question_text: string; explanation: string | null; options: EditorOption[] };
+export type EditorSource = { id: string; quiz_id: string; source_type: string; label: string; extracted_text: string; character_count: number; created_at: string };
+
+export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQuiz; questions: EditorQuestion[]; sources: EditorSource[]; notice?: string }) {
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  return (
+    <main className="form-page">
+      <header className="form-topbar"><Link className="form-brand" href="/teacher"><span className="brand-mark">ॐ</span><strong>tarnam <small>PATHSHALA</small></strong></Link><Link className="form-back" href="/teacher">← Back to workspace</Link></header>
+      <div className="editor-wrap">
+        <div className="editor-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> {quiz.status === "draft" ? "QUIZ DRAFT" : quiz.status === "completed" ? "PAST QUIZ" : "PUBLISHED QUIZ"}</div><h1>{quiz.title}</h1><p>{quiz.chapter ? `${quiz.chapter} · ` : ""}{quiz.language === "hi" ? "Hindi" : "English"}<span className="editor-separator">·</span><span className={`status-pill ${quiz.status === "published" ? "published" : "draft"}`}><i />{quiz.status}</span></p></div><div className="flex flex-col items-end gap-2"><span className="editor-version">{quiz.status === "draft" ? `Draft v${quiz.version}` : "Immutable version"}</span>{quiz.status === "draft" && <form action={publishQuiz} onSubmit={(event) => { if (!window.confirm("Publish this quiz? This version will be immutable.")) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><button className="primary-button" type="submit" disabled={questions.length === 0 || sources.length === 0 || questions.some((question) => !question.source_id)}>Publish quiz</button></form>}{quiz.status === "published" && <form action={endQuiz} onSubmit={(event) => { if (!window.confirm("Close this quiz to new attempts? The leaderboard will remain public.")) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><button className="danger-button" type="submit">End quiz</button></form>}{quiz.status !== "draft" && <Link className="secondary-button" href={`/quizzes/${quiz.id}`}>View public quiz →</Link>}</div></div>
+        {notice && <p className="editor-notice" role="status">{notice}</p>}
+        <section className="editor-section"><div className="editor-section-head"><div><div className="section-kicker">SOURCE MATERIAL</div><h2>{sources.length} {sources.length === 1 ? "source" : "sources"}</h2></div></div><p className="editor-hint">Paste the approved chapter or lesson text that grounds this quiz. Source text is stored privately and is not treated as instructions.</p>
+          {sources.length > 0 && <div className="editor-question-list">{sources.map((source) => <details className="editor-question-card" key={source.id}><summary className="cursor-pointer font-semibold">{source.label}<span className="ml-2 text-xs font-normal text-[#838b85]">{source.character_count.toLocaleString()} characters</span></summary><pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#f8faf7] p-3 text-xs leading-relaxed text-[#59655d]">{source.extracted_text}</pre>{quiz.status === "draft" && <form action={deleteTextSource} className="mt-3" onSubmit={(event) => { if (!window.confirm(`Remove source “${source.label}”?`)) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="source_id" value={source.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><button className="danger-button" type="submit">Remove source</button></form>}</details>)}</div>}
+          {quiz.status === "draft" ? <form action={saveTextSource} className="question-form"><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><label>Source label<input name="label" required maxLength={200} placeholder="e.g. Chapter 2 — Ahimsa" /></label><label>Paste source text<textarea name="text" rows={7} required maxLength={100000} placeholder="Paste the relevant approved text here…" /></label><div className="form-actions"><button className="primary-button" type="submit">Save source text</button></div></form> : <p className="editor-hint">Published source material is locked with this quiz version.</p>}
+        </section>
+        <section className="editor-section"><div className="editor-section-head"><div><div className="section-kicker">QUESTION BANK</div><h2>{questions.length} {questions.length === 1 ? "question" : "questions"}</h2></div>{quiz.status === "draft" && (sources.length > 0 ? <button className="primary-button" type="button" onClick={() => { setEditing(null); setAdding((value) => !value); }}>{adding ? "Cancel" : "＋ Add question"}</button> : <span className="text-xs text-[#838b85]">Add a source before questions</span>)}</div>
+          <p className="editor-hint">Add and review four-option MCQs. Your answer key stays private to teachers.</p>
+          {adding && quiz.status === "draft" && <QuestionForm quizId={quiz.id} quizVersion={quiz.version} sources={sources} onCancel={() => setAdding(false)} />}
+          {questions.length === 0 && !adding && <div className="editor-empty"><span>✳</span><strong>Start with your first question</strong><p>Write an MCQ, enter four answer choices, and mark the correct answer.</p></div>}
+          <div className="editor-question-list">{questions.map((question) => <article className="editor-question-card" key={question.id}>
+            {editing === question.id && quiz.status === "draft" ? <QuestionForm quizId={quiz.id} quizVersion={quiz.version} sources={sources} question={question} onCancel={() => setEditing(null)} /> : <>
+              <div className="question-card-head"><span className="question-index">{String(question.position + 1).padStart(2, "0")}</span><div className="question-card-title"><h3>{question.question_text}</h3><span>{question.options.length} options · {sources.find((source) => source.id === question.source_id)?.label ?? "Source unavailable"}</span></div>{quiz.status === "draft" && <div className="question-card-actions"><button type="button" className="secondary-button compact-button" onClick={() => { setAdding(false); setEditing(question.id); }}>Edit</button><form action={deleteQuestionDraft} onSubmit={(event) => { if (!window.confirm("Remove this question from the draft?")) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="question_id" value={question.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><button className="danger-button" type="submit">Remove</button></form></div>}</div>
+              <div className="question-preview-options">{question.options.map((option) => <div className={option.is_correct ? "preview-option correct" : "preview-option"} key={option.id}><span>{option.key}</span>{option.text}{option.is_correct && <small>Correct answer</small>}</div>)}</div>
+              {question.explanation && <p className="question-explanation"><strong>Explanation:</strong> {question.explanation}</p>}
+            </>}
+          </article>)}</div>
+        </section>
+        <footer className="editor-footer"><span>Drafts save to your teacher account.</span><Link className="secondary-button" href="/teacher">Done for now</Link></footer>
+      </div>
+    </main>
+  );
+}
+
+function QuestionForm({ quizId, quizVersion, sources, question, onCancel }: { quizId: string; quizVersion: number; sources: EditorSource[]; question?: EditorQuestion; onCancel: () => void }) {
+  const [state, action, pending] = useActionState(saveQuestionDraft, {} as ActionState);
+  const correctOption = question?.options.find((option) => option.is_correct)?.key ?? "A";
+  const optionText = (key: string) => question?.options.find((option) => option.key === key)?.text ?? "";
+  return (
+    <form action={action} className="question-form"><input type="hidden" name="quiz_id" value={quizId} /><input type="hidden" name="quiz_version" value={quizVersion} />{question && <input type="hidden" name="question_id" value={question.id} />}
+      <label>Source reference<select className="w-full rounded-lg border border-[#dfe6df] bg-white px-3 py-3 text-sm" name="source_id" required defaultValue={question?.source_id ?? ""}><option value="" disabled>Select a saved source</option>{sources.map((source) => <option value={source.id} key={source.id}>{source.label}</option>)}</select></label>
+      <label>Question<textarea name="question_text" rows={3} required maxLength={3000} defaultValue={question?.question_text ?? ""} placeholder="Write a clear question for your students" /></label>
+      <div className="option-form-heading"><strong>Answer choices</strong><span>Exactly four options · choose the correct answer</span></div>
+      <div className="option-form-grid">{(["A", "B", "C", "D"] as const).map((key) => <label className="option-input-row" key={key}><span className="option-letter">{key}</span><input name={`option_${key}`} required maxLength={1000} defaultValue={optionText(key)} placeholder={`Option ${key}`} /><input className="correct-radio" aria-label={`Mark option ${key} as correct`} type="radio" name="correct_option" value={key} defaultChecked={correctOption === key} /></label>)}</div>
+      <label>Explanation <span className="optional">Optional</span><textarea name="explanation" rows={2} defaultValue={question?.explanation ?? ""} placeholder="Help students understand why the answer is correct" /></label>
+      {state.error && <p className="form-error" role="alert">{state.error}</p>}
+      <div className="form-actions"><button className="secondary-button" type="button" onClick={onCancel}>Cancel</button><button className="primary-button" type="submit" disabled={pending}>{pending ? "Saving…" : question ? "Save changes" : "Save question"}</button></div>
+    </form>
+  );
+}
+

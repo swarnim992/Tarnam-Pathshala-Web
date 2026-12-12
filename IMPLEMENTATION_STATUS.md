@@ -1,0 +1,128 @@
+# Implementation Status
+
+This file records what is implemented in the repository today. The product and architecture documents describe the broader target; an endpoint listed in [API_SPEC.md](./API_SPEC.md) is not necessarily live unless it is listed below or has a matching route in `backend/app/api/v1/routes/`.
+
+## Current public participation flow
+
+- The public quiz library is `/`; it lists active, upcoming, and past quizzes, supports title search/status filtering, and paginates results (12 per page).
+- Published quizzes are public; there are no room codes, passwords, or hidden quiz listings.
+- Participants start with a name and mobile number. No OTP is requested. Profiles and sessions are unverified; duplicate mobile numbers are allowed and the number is never shown publicly.
+- A random opaque session token is held in an HttpOnly cookie. The API stores its hash in `participant_sessions`.
+- Each participant profile can submit one attempt per quiz. Because OTP is disabled, a person can intentionally switch to another profile/name and submit another attempt; this is an acknowledged MVP limitation, not identity verification.
+- Scores are calculated by the API from immutable published answer keys. Public leaderboards show full names and scores only (top 100).
+- OTP claim/login endpoints remain for a future flow but return disabled by default; configure `STUDENT_OTP_ENABLED=true` only when that path is intentionally restored.
+- Published quizzes with a future `starts_at` appear as upcoming. Otherwise they are active until a teacher/admin ends them. Ended quizzes remain public as past quizzes with their leaderboards.
+
+Implemented public API routes are registered in `backend/app/api/v1/routes/public_quizzes.py` and `students.py`:
+
+- `GET /api/v1/public/quizzes` (`status`, `search`, `page`, `page_size`)
+- `GET /api/v1/public/quizzes/{quiz_id}`
+- `GET /api/v1/public/quizzes/{quiz_id}/questions` (active quiz and participant session required)
+- `GET /api/v1/public/quizzes/{quiz_id}/leaderboard`
+- `GET /api/v1/public/quizzes/{quiz_id}/my-attempt`
+- `POST /api/v1/students/guest-session`
+- `POST /api/v1/public/quizzes/{quiz_id}/attempts`
+- `GET /api/v1/public/attempts/{attempt_id}` (own session only)
+- `POST /api/v1/quizzes/{quiz_id}/end` (quiz owner or super-admin)
+
+## Implemented
+
+### Teacher and administrator access
+
+- Teacher/admin email and password sign-in uses Supabase Auth.
+- The Next.js server stores the Supabase session in server-managed cookies.
+- FastAPI verifies the Supabase JWT and checks the active profile and current role in `public.users` on protected requests.
+- `GET /api/v1/auth/me` returns the current teacher/admin profile.
+- Super admins land on `/admin/classrooms`; teachers land on `/teacher`.
+- Admins can create teacher accounts with an initial password and reset teacher passwords from the classroom administration panel. Teachers and admins can change their own passwords at `/teacher/settings`.
+- Super admins can also use the teacher workspace, create quizzes, and be assigned to classrooms as teaching accounts.
+- Admin teacher provisioning requires backend-only `SUPABASE_SERVICE_ROLE_KEY`; the key is never sent to the frontend.
+
+### Quiz drafts, sources, and publishing
+
+- Teachers can create, list, read, and update their own quiz drafts. Super admins have global quiz visibility.
+- Draft updates and question/source mutations use the quiz `version` to reject stale writes.
+- Teachers can add, edit, and remove four-option multiple-choice questions. A question must reference a saved source in the same quiz and has exactly one correct option.
+- Teachers can save, list, and remove pasted-text sources. Text is stored in PostgreSQL, limited to 100,000 characters per source, and is only accessible through owner-scoped teacher APIs.
+- Publishing requires at least one saved source and at least one valid question whose source reference is present. Publishing snapshots quiz metadata, questions, options, and source labels into immutable version tables and marks the quiz published.
+- Published quiz metadata/questions/sources cannot be edited through the current API. Creating a new draft from a published quiz is not implemented yet.
+
+Implemented quiz routes:
+
+- `POST /api/v1/quizzes`
+- `GET /api/v1/quizzes`
+- `GET`, `PATCH /api/v1/quizzes/{quiz_id}`
+- `GET`, `POST /api/v1/quizzes/{quiz_id}/questions`
+- `PATCH`, `DELETE /api/v1/questions/{question_id}`
+- `POST /api/v1/quizzes/{quiz_id}/sources/text`; `GET /api/v1/quizzes/{quiz_id}/sources`
+- `DELETE /api/v1/sources/{source_id}?version={quiz_version}`
+- `POST /api/v1/quizzes/{quiz_id}/publish`; `GET /api/v1/quizzes/{quiz_id}/versions`
+
+Teacher question responses include answer keys for authoring. No student quiz-question endpoint exists yet; student-facing question responses must omit correctness until result release.
+
+### Classroom management and roster enrollment
+
+- `/admin/classrooms` provides a responsive super-admin interface to create, edit, archive, and search classrooms; assign/revoke teachers; and enroll/end student roster memberships.
+- Admins can list active classrooms, classroom details, active teachers available for assignment, and active student roster entries.
+- Teachers can list their active assigned classrooms through `GET /api/v1/teacher/classrooms`.
+- Admin roster enrollment creates a name-only participant with a single-use claim code. The code is shown once and expires after 30 days; only its SHA-256 hash is stored.
+- Enrollment and membership-ending operations are written to `audit_logs`.
+- Roster-only records are not authenticated accounts and cannot access student sessions or results until claimed through verified phone auth.
+
+Implemented classroom routes are under `/api/v1/admin/classrooms` and `/api/v1/teacher/classrooms`; see `backend/app/api/v1/routes/classrooms.py` for the exact methods.
+
+### Student identity and sessions
+
+- `/student/login` and `/student` redirect to the public quiz library; attendees do not have a login page.
+- `POST /api/v1/students/guest-session` creates an unverified profile from a name and mobile number. Duplicate numbers are intentionally allowed.
+- The backend issues a random 30-day opaque session token and stores only its hash in `participant_sessions`.
+- The Next.js server stores the raw participant token in an HttpOnly cookie and forwards it to FastAPI server-to-server. The token is not exposed to client JavaScript or local storage.
+- `GET /api/v1/students/me` returns the minimal participant profile. `POST /api/v1/students/logout` revokes the current API session; the quiz page offers an explicit profile switch.
+- OTP claim/login endpoints are still present as a future capability but return `503` unless `STUDENT_OTP_ENABLED=true`; the student-facing OTP page is currently not exposed.
+- No mobile number is included in public quiz or leaderboard responses.
+
+### Health and database
+
+- `GET /api/v1/health` is implemented.
+- Alembic migrations `0001` through `0007` are applied to the connected Supabase database. Current revision: `0007_question_source_refs`.
+- Migration `0008_public_quiz_attempts` adds quiz scheduling/end timestamps, attempts, and answer records. Apply `alembic upgrade head` before using the public participation routes.
+- Backend dependencies run in `backend/.venv` (Python 3.12).
+
+## Supabase setup still required
+
+- Teacher/admin accounts must exist in Supabase Auth and have an active `public.users` profile with role `teacher` or `super_admin`.
+- Supabase Phone Auth and an SMS provider are not required for the current MVP. If restoring OTP later, enable `STUDENT_OTP_ENABLED`, expose the appropriate student UX, and configure SMS rate limits and abuse controls first.
+- The API uses the configured PostgreSQL connection to verify `auth.users.phone_confirmed_at`; do not replace this check with matching a typed phone number alone.
+
+## Not implemented yet
+
+- PDF upload, private object storage, text extraction, and background processing.
+- AI question generation, job queue/worker, and generated-question review workflow.
+- Quiz duplication, archive/delete lifecycle, and post-publication draft/version creation.
+- Quiz rooms, passwords, realtime notifications, and quiz timers/resumable answer autosave.
+- Student private history/dashboard and teacher/admin quiz, classroom, participation analytics/exports.
+- Student profile rename, phone-change, profile-switch, and device/session management beyond current logout.
+- Classroom transfer/re-enrollment workflows, teacher roster/analytics endpoints, and classroom analytics.
+
+## Local startup
+
+From the repository root, run the API and web app in separate terminals:
+
+```powershell
+cd backend
+.venv\Scripts\Activate.ps1
+alembic upgrade head
+fastapi dev app/main.py
+```
+
+```powershell
+cd frontend
+npm run dev
+```
+
+The public quiz library is at `/`; teacher/admin sign-in is at `/login`; super-admin classroom management is at `/admin/classrooms`.
+
+## Validation snapshot
+
+- VS Code/editor diagnostics on the changed application files reported no errors at the time of the last implementation pass.
+- Automated tests and production builds have not been run for this snapshot.

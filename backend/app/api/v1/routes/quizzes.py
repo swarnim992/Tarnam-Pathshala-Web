@@ -1,0 +1,454 @@
+﻿from uuid import UUID
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.models.user import (
+    Question,
+    QuestionOption,
+    Quiz,
+    QuizSource,
+    QuizVersion,
+    QuizVersionOption,
+    QuizVersionQuestion,
+    User,
+)
+from app.schemas.quiz import (
+    OptionRead,
+    PaginationMeta,
+    QuestionCreate,
+    QuestionEnvelope,
+    QuestionListEnvelope,
+    QuestionRead,
+    QuizCreate,
+    QuizEnvelope,
+    QuizListEnvelope,
+    QuizPatch,
+    QuizRead,
+    QuizPublishRequest,
+    QuizSourceEnvelope,
+    QuizSourceListEnvelope,
+    QuizSourceRead,
+    QuizVersionEnvelope,
+    QuizVersionListEnvelope,
+    QuizVersionRead,
+    SourceTextCreate,
+)
+
+router = APIRouter(prefix="/quizzes", tags=["quizzes"])
+questions_router = APIRouter(prefix="/questions", tags=["questions"])
+sources_router = APIRouter(prefix="/sources", tags=["quiz sources"])
+
+
+def visible_quiz_statement(user: User):
+    statement = select(Quiz)
+    if user.role != "super_admin":
+        statement = statement.where(Quiz.owner_teacher_id == user.id)
+    return statement
+
+
+def bump_quiz_version(db: Session, quiz_id: UUID, expected_version: int) -> None:
+    result = db.execute(
+        update(Quiz).where(Quiz.id == quiz_id, Quiz.version == expected_version).values(version=Quiz.version + 1)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This draft changed in another tab. Reload and try again.")
+
+def get_visible_quiz(db: Session, user: User, quiz_id: UUID) -> Quiz:
+    quiz = db.scalar(visible_quiz_statement(user).where(Quiz.id == quiz_id))
+    if quiz is None:
+        raise HTTPException(status_code=404, detail="Quiz not found.")
+    return quiz
+
+
+@router.post("", response_model=QuizEnvelope, status_code=status.HTTP_201_CREATED)
+def create_quiz(
+    payload: QuizCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    quiz = Quiz(owner_teacher_id=user.id, **payload.model_dump())
+    db.add(quiz)
+    db.commit()
+    db.refresh(quiz)
+    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+
+
+@router.get("", response_model=QuizListEnvelope)
+def list_quizzes(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizListEnvelope:
+    statement = visible_quiz_statement(user)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    items = db.scalars(statement.order_by(Quiz.updated_at.desc()).offset((page - 1) * page_size).limit(page_size)).all()
+    return QuizListEnvelope(
+        data=[QuizRead.model_validate(quiz) for quiz in items],
+        meta=PaginationMeta(page=page, page_size=page_size, total=total),
+    )
+
+
+@router.get("/{quiz_id}", response_model=QuizEnvelope)
+def read_quiz(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+
+
+@router.patch("/{quiz_id}", response_model=QuizEnvelope)
+def update_quiz(
+    quiz_id: UUID,
+    payload: QuizPatch,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft quizzes can be edited.")
+    changes = payload.model_dump(exclude={"version"}, exclude_unset=True)
+    if changes.get("title", "not-provided") is None or changes.get("language", "not-provided") is None:
+        raise HTTPException(status_code=422, detail="Title and language cannot be null.")
+    result = db.execute(
+        update(Quiz)
+        .where(Quiz.id == quiz_id, Quiz.version == payload.version)
+        .values(**changes, version=Quiz.version + 1)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This draft changed elsewhere. Reload and try again.")
+    db.commit()
+    db.refresh(quiz)
+    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+
+
+def serialize_source(source: QuizSource) -> QuizSourceRead:
+    return QuizSourceRead(
+        id=source.id,
+        quiz_id=source.quiz_id,
+        source_type=source.source_type,
+        label=source.label,
+        extracted_text=source.extracted_text,
+        character_count=len(source.extracted_text),
+        created_at=source.created_at,
+    )
+
+
+@router.post("/{quiz_id}/sources/text", response_model=QuizSourceEnvelope, status_code=status.HTTP_201_CREATED)
+def create_text_source(
+    quiz_id: UUID,
+    payload: SourceTextCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizSourceEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Sources can only be added to a draft quiz.")
+    bump_quiz_version(db, quiz.id, payload.quiz_version)
+    source = QuizSource(
+        quiz_id=quiz.id,
+        source_type="pasted_text",
+        label=payload.label.strip(),
+        extracted_text=payload.text.strip(),
+    )
+    if not source.label or not source.extracted_text:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="Enter a source label and some source text.")
+    db.add(source)
+    db.commit()
+    db.refresh(source)
+    return QuizSourceEnvelope(data=serialize_source(source))
+
+
+@router.get("/{quiz_id}/sources", response_model=QuizSourceListEnvelope)
+def list_quiz_sources(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizSourceListEnvelope:
+    get_visible_quiz(db, user, quiz_id)
+    sources = db.scalars(
+        select(QuizSource).where(QuizSource.quiz_id == quiz_id).order_by(QuizSource.created_at)
+    ).all()
+    return QuizSourceListEnvelope(data=[serialize_source(source) for source in sources])
+
+
+@sources_router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_quiz_source(
+    source_id: UUID,
+    version: int = Query(ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    source = db.get(QuizSource, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Source not found.")
+    quiz = get_visible_quiz(db, user, source.quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Sources cannot be removed after publishing.")
+    if db.scalar(select(Question.id).where(Question.source_id == source.id).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="Remove or update questions using this source before deleting it.")
+    bump_quiz_version(db, quiz.id, version)
+    db.delete(source)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def serialize_version(version: QuizVersion) -> QuizVersionRead:
+    return QuizVersionRead(
+        id=version.id,
+        quiz_id=version.quiz_id,
+        version_number=version.version_number,
+        title_snapshot=version.title_snapshot,
+        description_snapshot=version.description_snapshot,
+        language_snapshot=version.language_snapshot,
+        chapter_snapshot=version.chapter_snapshot,
+        published_by=version.published_by,
+        published_at=version.published_at,
+        question_count=len(version.questions),
+    )
+
+
+@router.post("/{quiz_id}/publish", response_model=QuizVersionEnvelope, status_code=status.HTTP_201_CREATED)
+def publish_quiz(
+    quiz_id: UUID,
+    payload: QuizPublishRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizVersionEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft quizzes can be published.")
+    if not quiz.questions:
+        raise HTTPException(status_code=409, detail="Add at least one question before publishing.")
+    source_labels = {source.id: source.label for source in quiz.sources}
+    if not source_labels:
+        raise HTTPException(status_code=409, detail="Save at least one source before publishing.")
+    for question in quiz.questions:
+        if len(question.options) != 4 or sum(option.is_correct for option in question.options) != 1:
+            raise HTTPException(status_code=409, detail="Every question must have four options and exactly one correct answer.")
+        if question.source_id not in source_labels:
+            raise HTTPException(status_code=409, detail="Assign a saved source to every question before publishing.")
+
+    bump_quiz_version(db, quiz.id, payload.quiz_version)
+    previous_number = db.scalar(select(func.max(QuizVersion.version_number)).where(QuizVersion.quiz_id == quiz.id)) or 0
+    version = QuizVersion(
+        quiz_id=quiz.id,
+        version_number=previous_number + 1,
+        title_snapshot=quiz.title,
+        description_snapshot=quiz.description,
+        language_snapshot=quiz.language,
+        chapter_snapshot=quiz.chapter,
+        published_by=user.id,
+        questions=[
+            QuizVersionQuestion(
+                source_question_id=question.id,
+                source_id_snapshot=question.source_id,
+                source_label_snapshot=source_labels.get(question.source_id),
+                position=question.position,
+                question_text=question.question_text,
+                explanation=question.explanation,
+                options=[
+                    QuizVersionOption(
+                        option_key=option.option_key,
+                        option_text=option.option_text,
+                        is_correct=option.is_correct,
+                        display_order=option.display_order,
+                    )
+                    for option in question.options
+                ],
+            )
+            for question in quiz.questions
+        ],
+    )
+    db.add(version)
+    db.flush()
+    quiz.status = "published"
+    quiz.current_version_id = version.id
+    db.commit()
+    db.refresh(version)
+    return QuizVersionEnvelope(data=serialize_version(version))
+
+
+@router.post("/{quiz_id}/end", response_model=QuizEnvelope)
+def end_quiz(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "published" or quiz.current_version_id is None:
+        raise HTTPException(status_code=409, detail="Only an active published quiz can be ended.")
+    if quiz.starts_at is not None and quiz.starts_at > datetime.now(timezone.utc):
+        raise HTTPException(status_code=409, detail="This quiz has not opened yet.")
+    quiz.status = "completed"
+    quiz.ended_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(quiz)
+    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+
+
+@router.get("/{quiz_id}/versions", response_model=QuizVersionListEnvelope)
+def list_quiz_versions(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizVersionListEnvelope:
+    get_visible_quiz(db, user, quiz_id)
+    versions = db.scalars(
+        select(QuizVersion)
+        .where(QuizVersion.quiz_id == quiz_id)
+        .options(selectinload(QuizVersion.questions))
+        .order_by(QuizVersion.version_number.desc())
+    ).all()
+    return QuizVersionListEnvelope(data=[serialize_version(version) for version in versions])
+
+
+@router.get("/{quiz_id}/questions", response_model=QuestionListEnvelope)
+def list_questions(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuestionListEnvelope:
+    get_visible_quiz(db, user, quiz_id)
+    questions = db.scalars(
+        select(Question).where(Question.quiz_id == quiz_id).options(selectinload(Question.options)).order_by(Question.position)
+    ).all()
+    return QuestionListEnvelope(data=[serialize_question(question) for question in questions])
+
+
+def serialize_question(question: Question) -> QuestionRead:
+    return QuestionRead(
+        id=question.id,
+        position=question.position,
+        source_id=question.source_id,
+        question_text=question.question_text,
+        explanation=question.explanation,
+        options=[
+            OptionRead(id=option.id, key=option.option_key, text=option.option_text, is_correct=option.is_correct)
+            for option in question.options
+        ],
+    )
+
+
+@router.post("/{quiz_id}/questions", response_model=QuestionEnvelope, status_code=status.HTTP_201_CREATED)
+def create_question(
+    quiz_id: UUID,
+    payload: QuestionCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuestionEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Questions can only be added to a draft quiz.")
+    validate_question_options(payload)
+    validate_question_source(db, quiz.id, payload.source_id)
+    bump_quiz_version(db, quiz.id, payload.quiz_version)
+
+    question = Question(
+        quiz_id=quiz.id,
+        source_id=payload.source_id,
+        position=len(quiz.questions),
+        question_text=payload.question_text,
+        explanation=payload.explanation,
+        options=[
+            QuestionOption(
+                option_key=option.key,
+                option_text=option.text,
+                is_correct=option.is_correct,
+                display_order=index,
+            )
+            for index, option in enumerate(payload.options)
+        ],
+    )
+    db.add(question)
+    db.commit()
+    db.refresh(question)
+    return QuestionEnvelope(data=serialize_question(question))
+
+
+def get_visible_question(db: Session, user: User, question_id: UUID) -> Question:
+    question = db.scalar(
+        select(Question).where(Question.id == question_id).options(selectinload(Question.options))
+    )
+    if question is None:
+        raise HTTPException(status_code=404, detail="Question not found.")
+    get_visible_quiz(db, user, question.quiz_id)
+    return question
+
+
+def validate_question_options(payload: QuestionCreate) -> None:
+    if sum(option.is_correct for option in payload.options) != 1:
+        raise HTTPException(status_code=422, detail="A question needs exactly one correct answer.")
+    if {option.key for option in payload.options} != {"A", "B", "C", "D"}:
+        raise HTTPException(status_code=422, detail="Option keys must be A, B, C, and D.")
+
+
+def validate_question_source(db: Session, quiz_id: UUID, source_id: UUID | None) -> None:
+    if source_id is None:
+        raise HTTPException(status_code=422, detail="Choose a saved source for this question.")
+    source = db.get(QuizSource, source_id)
+    if source is None or source.quiz_id != quiz_id:
+        raise HTTPException(status_code=422, detail="The selected source does not belong to this quiz.")
+
+
+@questions_router.patch("/{question_id}", response_model=QuestionEnvelope)
+def update_question(
+    question_id: UUID,
+    payload: QuestionCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuestionEnvelope:
+    question = get_visible_question(db, user, question_id)
+    quiz = get_visible_quiz(db, user, question.quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Questions can only be edited while the quiz is a draft.")
+    validate_question_options(payload)
+    validate_question_source(db, quiz.id, payload.source_id)
+    bump_quiz_version(db, quiz.id, payload.quiz_version)
+    question.source_id = payload.source_id
+    question.question_text = payload.question_text
+    question.explanation = payload.explanation
+    existing_options = {option.option_key: option for option in question.options}
+    for index, option_payload in enumerate(payload.options):
+        option = existing_options[option_payload.key]
+        option.option_text = option_payload.text
+        option.is_correct = option_payload.is_correct
+        option.display_order = index
+    db.commit()
+    db.refresh(question)
+    return QuestionEnvelope(data=serialize_question(question))
+
+
+@questions_router.delete("/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_question(
+    question_id: UUID,
+    version: int = Query(ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    question = get_visible_question(db, user, question_id)
+    quiz = get_visible_quiz(db, user, question.quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Questions can only be removed while the quiz is a draft.")
+    bump_quiz_version(db, quiz.id, version)
+    db.delete(question)
+    db.flush()
+    remaining = db.scalars(
+        select(Question).where(Question.quiz_id == quiz.id).order_by(Question.position)
+    ).all()
+    for position, remaining_question in enumerate(remaining):
+        remaining_question.position = position
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
