@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     supabase_jwt_issuer: str | None = None
     cors_origins: str = "http://localhost:3000"
     student_otp_enabled: bool = False
+    quiz_ai_api_key: str | None = None
+    quiz_ai_base_url: str = "https://api.openai.com/v1"
+    quiz_ai_model: str = "gpt-4o-mini"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

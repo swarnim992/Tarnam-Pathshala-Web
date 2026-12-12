@@ -386,6 +386,34 @@ export async function saveQuestionDraft(_previous: ActionState, formData: FormDa
   redirect(`/teacher/quizzes/${quizId}?saved=1`);
 }
 
+export async function generateQuestionsDraft(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const quizId = String(formData.get("quiz_id") ?? "");
+  const quizVersion = Number(formData.get("quiz_version"));
+  const sourceId = String(formData.get("source_id") ?? "");
+  const count = Number(formData.get("count") ?? 5);
+  if (!quizId || !sourceId || !Number.isInteger(quizVersion) || quizVersion < 1) return { error: "Reload this quiz and select a saved source." };
+  const token = await getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBase()}/quizzes/${quizId}/generate-questions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ quiz_version: quizVersion, source_id: sourceId, count }),
+      cache: "no-store",
+    });
+  } catch {
+    return { error: "The API is unavailable. No questions were generated." };
+  }
+  if (!response.ok) {
+    if (response.status === 503) return { error: "AI generation is not configured. Ask the administrator to set the backend AI key." };
+    if (response.status === 409) return { error: "This draft changed in another tab. Reload and try again." };
+    if (response.status === 502) return { error: "AI generation failed. Please try again." };
+    return { error: "Could not generate questions. Check the source and try again." };
+  }
+  revalidatePath(`/teacher/quizzes/${quizId}`);
+  redirect(`/teacher/quizzes/${quizId}?generated=${count}`);
+}
+
 export async function deleteQuestionDraft(formData: FormData): Promise<void> {
   const quizId = String(formData.get("quiz_id") ?? "");
   const questionId = String(formData.get("question_id") ?? "");

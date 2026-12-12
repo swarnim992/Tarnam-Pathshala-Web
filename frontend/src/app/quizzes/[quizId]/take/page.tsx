@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,7 +8,13 @@ type Quiz = { id: string; title: string; status: string };
 type Question = { id: string; position: number; question_text: string; options: { id: string; key: string; text: string }[] };
 const apiBase = process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
 
-export default async function TakeQuizPage({ params, searchParams }: { params: Promise<{ quizId: string }>; searchParams: Promise<{ error?: string }> }) {
+type TakeQuizPageProps = { params: Promise<{ quizId: string }>; searchParams: Promise<{ error?: string }> };
+
+export default function TakeQuizPage(props: TakeQuizPageProps) {
+  return <Suspense fallback={<main className="min-h-screen bg-[#f8faf7] p-8 text-center" aria-busy="true">Loading quiz…</main>}><TakeQuizContent {...props} /></Suspense>;
+}
+
+async function TakeQuizContent({ params, searchParams }: TakeQuizPageProps) {
   const [{ quizId }, notices, cookieStore] = await Promise.all([params, searchParams, cookies()]);
   const token = cookieStore.get("student_session")?.value;
   if (!token) redirect(`/quizzes/${quizId}`);

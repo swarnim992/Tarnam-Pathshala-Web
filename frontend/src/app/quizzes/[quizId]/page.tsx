@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { createGuestSession, switchParticipant } from "@/app/actions";
@@ -6,7 +7,13 @@ type Quiz = { id: string; title: string; description: string | null; chapter: st
 type Row = { rank: number; full_name: string; score: number; question_count: number; submitted_at: string };
 const apiBase = process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
 
-export default async function PublicQuizPage({ params, searchParams }: { params: Promise<{ quizId: string }>; searchParams: Promise<{ error?: string }> }) {
+type PublicQuizPageProps = { params: Promise<{ quizId: string }>; searchParams: Promise<{ error?: string }> };
+
+export default function PublicQuizPage(props: PublicQuizPageProps) {
+  return <Suspense fallback={<main className="min-h-screen bg-[#f8faf7] p-8 text-center" aria-busy="true">Loading quiz…</main>}><PublicQuizContent {...props} /></Suspense>;
+}
+
+async function PublicQuizContent({ params, searchParams }: PublicQuizPageProps) {
   const [{ quizId }, notices, cookieStore] = await Promise.all([params, searchParams, cookies()]);
   let quiz: Quiz | null = null;
   let leaderboard: Row[] = [];

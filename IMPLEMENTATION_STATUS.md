@@ -44,6 +44,7 @@ Implemented public API routes are registered in `backend/app/api/v1/routes/publi
 - Draft updates and question/source mutations use the quiz `version` to reject stale writes.
 - Teachers can add, edit, and remove four-option multiple-choice questions. A question must reference a saved source in the same quiz and has exactly one correct option.
 - Teachers can save, list, and remove pasted-text sources. Text is stored in PostgreSQL, limited to 100,000 characters per source, and is only accessible through owner-scoped teacher APIs.
+- Teachers can generate 1–20 source-grounded MCQ drafts from a saved source in the quiz editor using Groq. The backend validates the four-option/one-correct-answer structure, links questions to the source, and keeps them unpublished for teacher review. Configure `QUIZ_AI_API_KEY`; see [backend/README.md](./backend/README.md#ai-assisted-quiz-generation-groq) for Groq settings. Generation currently runs synchronously and schema validation does not guarantee factual correctness.
 - Publishing requires at least one saved source and at least one valid question whose source reference is present. Publishing snapshots quiz metadata, questions, options, and source labels into immutable version tables and marks the quiz published.
 - Published quiz metadata/questions/sources cannot be edited through the current API. Creating a new draft from a published quiz is not implemented yet.
 
@@ -53,6 +54,7 @@ Implemented quiz routes:
 - `GET /api/v1/quizzes`
 - `GET`, `PATCH /api/v1/quizzes/{quiz_id}`
 - `GET`, `POST /api/v1/quizzes/{quiz_id}/questions`
+- `POST /api/v1/quizzes/{quiz_id}/generate-questions` (Groq-backed source-grounded draft generation)
 - `PATCH`, `DELETE /api/v1/questions/{question_id}`
 - `POST /api/v1/quizzes/{quiz_id}/sources/text`; `GET /api/v1/quizzes/{quiz_id}/sources`
 - `DELETE /api/v1/sources/{source_id}?version={quiz_version}`
@@ -97,7 +99,7 @@ Implemented classroom routes are under `/api/v1/admin/classrooms` and `/api/v1/t
 ## Not implemented yet
 
 - PDF upload, private object storage, text extraction, and background processing.
-- AI question generation, job queue/worker, and generated-question review workflow.
+- Background AI job queue/worker, multi-stage generation/evaluation workflow, and explicit approve/reject review states. Current AI generation is synchronous; teachers review/edit ordinary unpublished draft questions.
 - Quiz duplication, archive/delete lifecycle, and post-publication draft/version creation.
 - Quiz rooms, passwords, realtime notifications, and quiz timers/resumable answer autosave.
 - Student private history/dashboard and teacher/admin quiz, classroom, participation analytics/exports.

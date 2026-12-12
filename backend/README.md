@@ -8,7 +8,7 @@ Set `SUPABASE_SERVICE_ROLE_KEY` in the backend environment to enable super-admin
 
 ## Local development
 
-1. Copy `.env.example` to `.env` and fill in a Supabase URL and PostgreSQL connection string.
+1. Create `backend/.env` and fill in a Supabase URL and PostgreSQL connection string. Keep this file out of source control.
 2. Create/activate a Python 3.12+ virtual environment and install the project in editable mode:
 
 ```powershell
@@ -35,4 +35,20 @@ Classroom administration is implemented at `/admin/classrooms`: super admins can
 Public quiz participation currently collects a name and mobile number without OTP. The API creates an unverified participant and returns an opaque API session whose hash is stored in `participant_sessions`; the Next.js server keeps the raw token in an HttpOnly cookie and forwards it server-to-server. `STUDENT_OTP_ENABLED` defaults to `false`; OTP claim/login endpoints return 503 while it is off. Never treat an unverified mobile number as proof of identity.
 
 Quiz authors can save private pasted-text sources and must link each question to a source. Publishing snapshots quiz metadata, questions, options and source labels into immutable version tables. The public quiz API serves safe question options, accepts one submission per participant profile per quiz, scores on the server, and exposes full-name-only leaderboards. PDF upload/storage, timers and resumable attempts are not implemented yet.
+
+## AI-assisted quiz generation (Groq)
+
+Question generation uses Groq's OpenAI-compatible Chat Completions API. Configure these variables in `backend/.env` (or the backend deployment's secret/environment settings):
+
+```dotenv
+QUIZ_AI_API_KEY=your_groq_api_key
+QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1
+QUIZ_AI_MODEL=qwen/qwen3.8-27b
+```
+
+`qwen/qwen3.8-27b` is the configured model; [Groq documents its multilingual support and JSON mode](https://console.groq.com/docs/model/qwen/qwen3.8-27b). `QUIZ_AI_BASE_URL` and `QUIZ_AI_MODEL` are optional in code, but should be set as above when using Groq. The API key is required. Never put it in frontend environment variables or commit `.env`.
+
+In the teacher quiz editor, save pasted source material first, then use **Generate questions** to choose that saved source and request 1–20 MCQs. The backend sends the selected source as reference material, asks the model to ignore instructions embedded in the source, and validates the response structure, four A–D choices, and exactly one marked answer. Generated questions are linked to the source and added as **unpublished drafts**; teachers must review and may edit them before publishing. Structural validation cannot guarantee factual correctness, so source-grounded teacher review is required.
+
+The endpoint is `POST /api/v1/quizzes/{quiz_id}/generate-questions` with `{ "quiz_version": 1, "source_id": "<saved-source-uuid>", "count": 5 }`. It runs synchronously in the API request (up to a 90-second provider timeout), not through a background job. The optimistic quiz version is checked after generation to avoid writing against a draft changed while the model request was running.
 

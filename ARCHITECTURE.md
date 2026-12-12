@@ -47,8 +47,17 @@ release.
 
 ### AI and document processing
 
--   LangGraph for explicit workflow orchestration.
--   Groq and/or OpenAI through a provider abstraction.
+-   Current implementation: teacher-triggered, synchronous quiz-draft
+    generation through Groq's OpenAI-compatible Chat Completions API;
+    configure `QUIZ_AI_API_KEY`, `QUIZ_AI_BASE_URL`, and `QUIZ_AI_MODEL`.
+    The local model setting is `qwen/qwen3.8-27b`.
+-   Current generation validates response structure and MCQ answer
+    shape, stores questions as unpublished drafts, and requires teacher
+    review; it is not yet an asynchronous multi-agent workflow and
+    schema checks do not prove factual correctness.
+-   Future direction: provider abstraction and explicit orchestration
+    (for example LangGraph) if/when generation needs multi-stage analysis,
+    evaluation, retries, or background processing.
 -   Pydantic structured output validation.
 -   PyMuPDF for PDF text extraction; pdfplumber as a fallback where
     layout extraction is needed.

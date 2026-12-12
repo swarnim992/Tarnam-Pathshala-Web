@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -5,7 +6,13 @@ import { redirect } from "next/navigation";
 type Result = { id: string; quiz_id: string; full_name: string; score: number; correct_count: number; question_count: number; submitted_at: string };
 const apiBase = process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
 
-export default async function AttemptResultPage({ params }: { params: Promise<{ quizId: string; attemptId: string }> }) {
+type AttemptResultPageProps = { params: Promise<{ quizId: string; attemptId: string }> };
+
+export default function AttemptResultPage(props: AttemptResultPageProps) {
+  return <Suspense fallback={<main className="min-h-screen bg-[#f8faf7] p-8 text-center" aria-busy="true">Loading result…</main>}><AttemptResultContent {...props} /></Suspense>;
+}
+
+async function AttemptResultContent({ params }: AttemptResultPageProps) {
   const { quizId, attemptId } = await params;
   const token = (await cookies()).get("student_session")?.value;
   if (!token) redirect(`/quizzes/${quizId}`);

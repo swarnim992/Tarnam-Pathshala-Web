@@ -19,6 +19,7 @@ from app.models.user import (
     User,
 )
 from app.schemas.quiz import (
+    GenerateQuestionsRequest,
     OptionRead,
     PaginationMeta,
     QuestionCreate,
@@ -39,6 +40,7 @@ from app.schemas.quiz import (
     QuizVersionRead,
     SourceTextCreate,
 )
+from app.services.quiz_generation import QuizGenerationError, generate_questions
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
 questions_router = APIRouter(prefix="/questions", tags=["questions"])
@@ -168,6 +170,57 @@ def create_text_source(
     db.commit()
     db.refresh(source)
     return QuizSourceEnvelope(data=serialize_source(source))
+
+
+@router.post("/{quiz_id}/generate-questions", response_model=QuestionListEnvelope)
+def generate_quiz_questions(
+    quiz_id: UUID,
+    payload: GenerateQuestionsRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuestionListEnvelope:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "draft":
+        raise HTTPException(status_code=409, detail="Questions can only be generated for a draft quiz.")
+    source = db.get(QuizSource, payload.source_id)
+    if source is None or source.quiz_id != quiz.id:
+        raise HTTPException(status_code=422, detail="Choose a saved source belonging to this quiz.")
+
+    try:
+        generated = generate_questions(
+            title=quiz.title,
+            chapter=quiz.chapter,
+            language=quiz.language,
+            source_text=source.extracted_text,
+            count=payload.count,
+        )
+    except QuizGenerationError as exc:
+        status_code = 503 if "not configured" in str(exc) else 502
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+    # Check the optimistic version after generation too, since the draft may have
+    # changed while the external model request was in flight.
+    bump_quiz_version(db, quiz.id, payload.quiz_version)
+    start_position = db.scalar(select(func.count(Question.id)).where(Question.quiz_id == quiz.id)) or 0
+    questions = []
+    for offset, item in enumerate(generated):
+        question = Question(
+            quiz_id=quiz.id,
+            source_id=source.id,
+            position=start_position + offset,
+            question_text=item.question_text,
+            explanation=item.explanation,
+            options=[
+                QuestionOption(option_key=option.key, option_text=option.text, is_correct=option.is_correct, display_order=index)
+                for index, option in enumerate(sorted(item.options, key=lambda option: option.key))
+            ],
+        )
+        questions.append(question)
+        db.add(question)
+    db.commit()
+    for question in questions:
+        db.refresh(question)
+    return QuestionListEnvelope(data=[serialize_question(question) for question in questions])
 
 
 @router.get("/{quiz_id}/sources", response_model=QuizSourceListEnvelope)

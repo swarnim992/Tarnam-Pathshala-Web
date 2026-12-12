@@ -101,6 +101,12 @@ class SourceTextCreate(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
 
 
+class GenerateQuestionsRequest(BaseModel):
+    quiz_version: int = Field(ge=1)
+    source_id: UUID
+    count: int = Field(default=5, ge=1, le=20)
+
+
 class QuizSourceRead(BaseModel):
     id: UUID
     quiz_id: UUID

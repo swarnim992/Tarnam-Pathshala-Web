@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useActionState } from "react";
-import { deleteQuestionDraft, deleteTextSource, endQuiz, publishQuiz, saveQuestionDraft, saveTextSource, type ActionState } from "@/app/actions";
+import { deleteQuestionDraft, deleteTextSource, endQuiz, generateQuestionsDraft, publishQuiz, saveQuestionDraft, saveTextSource, type ActionState } from "@/app/actions";
 
 export type EditorQuiz = { id: string; title: string; description: string | null; language: string; chapter: string | null; status: string; version: number; current_version_id: string | null; starts_at: string | null; ended_at: string | null };
 export type EditorOption = { id: string; key: string; text: string; is_correct: boolean };
@@ -25,6 +25,7 @@ export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQ
         </section>
         <section className="editor-section"><div className="editor-section-head"><div><div className="section-kicker">QUESTION BANK</div><h2>{questions.length} {questions.length === 1 ? "question" : "questions"}</h2></div>{quiz.status === "draft" && (sources.length > 0 ? <button className="primary-button" type="button" onClick={() => { setEditing(null); setAdding((value) => !value); }}>{adding ? "Cancel" : "＋ Add question"}</button> : <span className="text-xs text-[#838b85]">Add a source before questions</span>)}</div>
           <p className="editor-hint">Add and review four-option MCQs. Your answer key stays private to teachers.</p>
+          {quiz.status === "draft" && sources.length > 0 && <GenerateQuestionsForm quizId={quiz.id} quizVersion={quiz.version} sources={sources} />}
           {adding && quiz.status === "draft" && <QuestionForm quizId={quiz.id} quizVersion={quiz.version} sources={sources} onCancel={() => setAdding(false)} />}
           {questions.length === 0 && !adding && <div className="editor-empty"><span>✳</span><strong>Start with your first question</strong><p>Write an MCQ, enter four answer choices, and mark the correct answer.</p></div>}
           <div className="editor-question-list">{questions.map((question) => <article className="editor-question-card" key={question.id}>
@@ -39,6 +40,16 @@ export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQ
       </div>
     </main>
   );
+}
+
+function GenerateQuestionsForm({ quizId, quizVersion, sources }: { quizId: string; quizVersion: number; sources: EditorSource[] }) {
+  const [state, action, pending] = useActionState(generateQuestionsDraft, {} as ActionState);
+  return <form action={action} className="question-form"><input type="hidden" name="quiz_id" value={quizId} /><input type="hidden" name="quiz_version" value={quizVersion} />
+    <div className="section-kicker">AI-ASSISTED DRAFT</div><p className="editor-hint">Generate source-grounded MCQs for review. Nothing is published automatically.</p>
+    <div className="grid gap-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end"><label>Use source<select className="w-full rounded-lg border border-[#dfe6df] bg-white px-3 py-3 text-sm" name="source_id" required defaultValue={sources[0].id}>{sources.map((source) => <option value={source.id} key={source.id}>{source.label}</option>)}</select></label>
+      <label>Question count<input name="count" type="number" min={1} max={20} defaultValue={5} required /></label><button className="primary-button" type="submit" disabled={pending}>{pending ? "Generating…" : "Generate questions"}</button></div>
+    {state.error && <p className="form-error" role="alert">{state.error}</p>}
+  </form>;
 }
 
 function QuestionForm({ quizId, quizVersion, sources, question, onCancel }: { quizId: string; quizVersion: number; sources: EditorSource[]; question?: EditorQuestion; onCancel: () => void }) {

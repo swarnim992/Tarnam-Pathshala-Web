@@ -166,6 +166,8 @@ agent.
 
 ## 7. AI generation endpoints
 
+The asynchronous job endpoints below describe the target workflow and are not implemented. The current implementation is `POST /quizzes/{quiz_id}/generate-questions`, listed with the live question endpoints in section 8; it generates synchronously using the backend-configured Groq model. See [backend/README.md](./backend/README.md#ai-assisted-quiz-generation-groq) for setup and validation behavior.
+
 -   `POST /quizzes/{quiz_id}/generation-jobs`
     -   Request:
 
@@ -207,6 +209,7 @@ Generated questions remain drafts and require teacher review.
 
 -   `GET /quizzes/{quiz_id}/questions`
 -   `POST /quizzes/{quiz_id}/questions`
+-   `POST /quizzes/{quiz_id}/generate-questions` — requires `{ "quiz_version": 1, "source_id": "uuid", "count": 5 }`; `count` is 1–20. Uses a saved source belonging to the draft quiz, saves generated MCQs as unpublished questions, and checks the quiz version after the model call. The current endpoint is synchronous; teacher factual review is required.
 -   `PATCH /questions/{question_id}`
 -   `DELETE /questions/{question_id}`
     -   Include the current quiz `version` query parameter for stale-draft protection.
