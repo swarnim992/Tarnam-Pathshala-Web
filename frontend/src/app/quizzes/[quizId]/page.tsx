@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { createGuestSession, switchParticipant } from "@/app/actions";
+import { PastQuizQuestions } from "./past-quiz-questions";
 
 type Quiz = { id: string; title: string; description: string | null; chapter: string | null; language: string; status: string; question_count: number; participant_count: number; starts_at: string | null };
 type Row = { rank: number; full_name: string; score: number; question_count: number; submitted_at: string };
+type PastQuestion = { id: string; position: number; question_text: string; options: { id: string; key: string; text: string; is_correct?: boolean | null }[] };
 const apiBase = process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
 
 type PublicQuizPageProps = { params: Promise<{ quizId: string }>; searchParams: Promise<{ error?: string }> };
@@ -17,6 +19,7 @@ async function PublicQuizContent({ params, searchParams }: PublicQuizPageProps) 
   const [{ quizId }, notices, cookieStore] = await Promise.all([params, searchParams, cookies()]);
   let quiz: Quiz | null = null;
   let leaderboard: Row[] = [];
+  let pastQuestions: PastQuestion[] = [];
   let participant: { full_name: string } | null = null;
   let ownAttempt: { id: string; score: number; question_count: number } | null = null;
   const token = cookieStore.get("student_session")?.value;
@@ -28,6 +31,10 @@ async function PublicQuizContent({ params, searchParams }: PublicQuizPageProps) 
       token ? fetch(`${apiBase}/public/quizzes/${quizId}/my-attempt`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }) : Promise.resolve(null),
     ]);
     if (quizResponse.ok) quiz = await quizResponse.json() as Quiz;
+    if (quiz?.status === "past") {
+      const questionsResponse = await fetch(`${apiBase}/public/quizzes/${quizId}/questions`, { cache: "no-store" });
+      if (questionsResponse.ok) pastQuestions = await questionsResponse.json() as PastQuestion[];
+    }
     if (boardResponse.ok) leaderboard = ((await boardResponse.json()) as { data: Row[] }).data;
     if (profileResponse?.ok) participant = ((await profileResponse.json()) as { data: { full_name: string } }).data;
     if (attemptResponse?.ok) ownAttempt = await attemptResponse.json() as { id: string; score: number; question_count: number };
@@ -54,7 +61,8 @@ async function PublicQuizContent({ params, searchParams }: PublicQuizPageProps) 
             <form action={createGuestSession} className="mt-5 grid max-w-xl gap-4"><input type="hidden" name="quiz_id" value={quizId} /><label className="grid gap-2 text-xs font-semibold text-[#46544b]">Full name<input className="min-h-11 rounded-lg border border-[#dfe6df] px-3 text-sm font-normal outline-none focus:border-[#78977d]" name="full_name" required maxLength={200} autoComplete="name" /></label><label className="grid gap-2 text-xs font-semibold text-[#46544b]">Mobile number <span className="font-normal text-[#89938c]">10-digit Indian number or include country code</span><input className="min-h-11 rounded-lg border border-[#dfe6df] px-3 text-sm font-normal outline-none focus:border-[#78977d]" name="mobile_number" required minLength={7} maxLength={24} inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></label>{notice && <p className="text-sm text-red-700" role="alert">{notice}</p>}<button className="min-h-11 rounded-lg bg-[#355d49] px-5 text-sm font-semibold text-white hover:bg-[#294b39]">Continue to quiz →</button></form>
           </>}
         </div>}
-        {!active && <div className="mt-8 rounded-xl border border-[#e5ebe4] bg-white p-5 text-sm text-[#737f76]">{quiz.status === "upcoming" ? "This quiz is scheduled for a later time." : "This quiz is closed. You can still view its leaderboard."}</div>}
+        {!active && <div className="mt-8 rounded-xl border border-[#e5ebe4] bg-white p-5 text-sm text-[#737f76]">{quiz.status === "upcoming" ? "This quiz is scheduled for a later time." : "This quiz is closed. You can still view its leaderboard and questions."}</div>}
+        {quiz.status === "past" && <PastQuizQuestions questions={pastQuestions} />}
       </section>
       <aside className="rounded-2xl border border-[#e5ebe4] bg-white p-5 sm:p-6"><div className="text-[10px] font-bold tracking-[.17em] text-[#718077]">LEADERBOARD</div><h2 className="mt-2 text-xl font-semibold">Top participants</h2><p className="mt-1 text-xs text-[#89938c]">Names and scores only · top 100</p>
         {leaderboard.length ? <ol className="mt-5 divide-y divide-[#eff1ed]">{leaderboard.map((row) => <li key={`${row.rank}-${row.full_name}-${row.submitted_at}`} className="flex items-center gap-3 py-3"><span className="grid size-8 place-items-center rounded-full bg-[#eef4ef] text-xs font-bold text-[#45684f]">{row.rank}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{row.full_name}</span><strong className="text-sm">{row.score}<span className="text-xs font-normal text-[#89938c]">/{row.question_count}</span></strong></li>)}</ol> : <p className="mt-6 rounded-lg bg-[#f8faf7] p-4 text-center text-xs text-[#89938c]">No attempts yet. Be the first!</p>}

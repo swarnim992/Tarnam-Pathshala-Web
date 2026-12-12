@@ -13,6 +13,8 @@ class PublicOption(BaseModel):
     id: UUID
     key: str
     text: str
+    is_correct: bool | None = None
+    selected: bool | None = None
 
 
 class PublicQuestion(BaseModel):
@@ -20,6 +22,7 @@ class PublicQuestion(BaseModel):
     position: int
     question_text: str
     options: list[PublicOption]
+    is_correct: bool | None = None
 
 
 class PublicQuiz(BaseModel):
@@ -59,6 +62,7 @@ class PublicAttemptResult(BaseModel):
     correct_count: int
     question_count: int
     submitted_at: datetime
+    review: list[PublicQuestion] | None = None
 
 
 class LeaderboardRow(BaseModel):

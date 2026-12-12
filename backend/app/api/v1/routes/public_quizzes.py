@@ -116,12 +116,12 @@ def read_public_quiz(quiz_id: UUID, db: Session = Depends(get_db)) -> PublicQuiz
 def read_active_quiz_questions(
     quiz_id: UUID,
     db: Session = Depends(get_db),
-    session: StudentSession = Depends(get_current_student),
 ) -> list[PublicQuestion]:
     quiz = db.get(Quiz, quiz_id)
     now = datetime.now(timezone.utc)
-    if quiz is None or quiz.current_version_id is None or quiz_state(quiz, now) != "active":
+    if quiz is None or quiz.current_version_id is None or quiz_state(quiz, now) not in {"active", "past"}:
         raise HTTPException(status_code=409, detail="This quiz is not currently open.")
+    reveal = quiz_state(quiz, now) == "past"
     questions = db.scalars(
         select(QuizVersionQuestion)
         .where(QuizVersionQuestion.quiz_version_id == quiz.current_version_id)
@@ -134,7 +134,7 @@ def read_active_quiz_questions(
             position=question.position,
             question_text=question.question_text,
             options=[
-                PublicOption(id=option.id, key=option.option_key, text=option.option_text)
+                PublicOption(id=option.id, key=option.option_key, text=option.option_text, is_correct=option.is_correct if reveal else None)
                 for option in question.options
             ],
         )
@@ -182,14 +182,25 @@ def read_my_quiz_attempt(
     )
     if attempt is None:
         raise HTTPException(status_code=404, detail="No attempt found.")
+    return attempt_result(db, attempt, session.participant.full_name)
+
+
+def attempt_result(db: Session, attempt: QuizAttempt, full_name: str) -> PublicAttemptResult:
+    questions = db.scalars(
+        select(QuizVersionQuestion).where(QuizVersionQuestion.quiz_version_id == attempt.quiz_version_id)
+        .options(selectinload(QuizVersionQuestion.options)).order_by(QuizVersionQuestion.position)
+    ).all()
+    selected = {answer.question_id: answer.selected_option_id for answer in attempt.answers}
+    review = [PublicQuestion(id=q.id, position=q.position, question_text=q.question_text, is_correct=any(o.id == selected.get(q.id) and o.is_correct for o in q.options), options=[PublicOption(id=o.id, key=o.option_key, text=o.option_text, is_correct=o.is_correct, selected=o.id == selected.get(q.id)) for o in q.options]) for q in questions]
     return PublicAttemptResult(
         id=attempt.id,
         quiz_id=attempt.quiz_id,
-        full_name=session.participant.full_name,
+        full_name=full_name,
         score=attempt.score,
         correct_count=attempt.correct_count,
         question_count=attempt.question_count,
         submitted_at=attempt.submitted_at,
+        review=review,
     )
 
 
@@ -246,15 +257,7 @@ def submit_quiz_attempt(
         db.rollback()
         raise HTTPException(status_code=409, detail="This participant profile has already attempted this quiz.") from None
     db.refresh(attempt)
-    return PublicAttemptResult(
-        id=attempt.id,
-        quiz_id=quiz.id,
-        full_name=session.participant.full_name,
-        score=attempt.score,
-        correct_count=attempt.correct_count,
-        question_count=attempt.question_count,
-        submitted_at=attempt.submitted_at,
-    )
+    return attempt_result(db, attempt, session.participant.full_name)
 
 
 @attempts_router.get("/{attempt_id}", response_model=PublicAttemptResult)
@@ -271,12 +274,4 @@ def read_own_attempt(
     if row is None:
         raise HTTPException(status_code=404, detail="Attempt not found.")
     attempt, full_name = row
-    return PublicAttemptResult(
-        id=attempt.id,
-        quiz_id=attempt.quiz_id,
-        full_name=full_name,
-        score=attempt.score,
-        correct_count=attempt.correct_count,
-        question_count=attempt.question_count,
-        submitted_at=attempt.submitted_at,
-    )
+    return attempt_result(db, attempt, full_name)
