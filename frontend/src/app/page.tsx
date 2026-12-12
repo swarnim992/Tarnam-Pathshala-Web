@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { LoadingScreen } from "@/app/loading-screen";
 
 type QuizCard = {
   id: string;
@@ -43,54 +44,75 @@ async function HomeContent({ searchParams }: { searchParams: Promise<Search> }) 
   }
   const totalPages = result ? Math.max(1, Math.ceil(result.total / result.page_size)) : 1;
 
-  return <main className="min-h-screen bg-[#f8faf7] text-[#26342e]">
-    <header className="flex h-[72px] items-center justify-between border-b border-[#e7ece6] bg-white px-5 sm:px-10">
-      <Link href="/" className="flex items-center gap-3 text-inherit no-underline"><span className="grid size-10 place-items-center rounded-xl bg-[#355d49] text-xl text-white">ॐ</span><span><strong className="block text-base leading-none">tarnam</strong><small className="mt-1 block text-[9px] font-bold tracking-[.2em] text-[#89938c]">PATHSHALA</small></span></Link>
-      <Link href="/login" className="rounded-full border border-[#dfe6df] px-4 py-2 text-xs font-semibold text-[#45684f] no-underline hover:bg-[#eef4ef]">Teacher / admin login</Link>
+  return <main className="landing-page min-h-screen text-[#202a3c]">
+    <header className="sticky top-0 z-10 border-b border-[#dcd8ed] bg-[#f1effb]/95 backdrop-blur">
+      <div className="mx-auto flex h-[64px] max-w-6xl items-center justify-between px-5 sm:px-8">
+        <Link href="/" className="flex items-center gap-2.5 text-inherit no-underline" aria-label="Tarnam Pathshala home">
+          <span className="grid size-9 place-items-center rounded-[12px] bg-[#f36f55] text-sm font-black text-[#202a3c]">T</span>
+          <span><strong className="block text-[15px] leading-none tracking-tight">tarnam</strong><small className="mt-1 block text-[8px] font-bold tracking-[.19em] text-[#737a82]">PATHSHALA</small></span>
+        </Link>
+        <Link href="/login" className="rounded-full border border-[#d9d7cd] px-4 py-2 text-xs font-bold text-[#293248] no-underline transition hover:border-[#202a3c] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#202a3c]">Teacher sign in <span aria-hidden="true">↗</span></Link>
+      </div>
     </header>
 
-    <section className="mx-auto max-w-6xl px-5 pb-8 pt-12 sm:px-8 sm:pt-16">
-      <div className="max-w-2xl"><div className="text-[10px] font-bold tracking-[.18em] text-[#718077]">LEARN · PLAY · GROW</div><h1 className="mt-4 text-4xl font-medium leading-tight tracking-tight sm:text-5xl">A little learning goes a <em className="font-serif not-italic text-[#66836c]">long way.</em></h1><p className="mt-4 max-w-xl text-sm leading-6 text-[#737f76]">Explore quizzes, take an active challenge, and see how you rank. No account needed.</p></div>
+    <section className="landing-hero relative overflow-hidden bg-[#202a3c] text-white">
+      <span className="landing-orbit landing-orbit-one" aria-hidden="true" /><span className="landing-orbit landing-orbit-two" aria-hidden="true" />
+      <div className="relative z-10 mx-auto grid max-w-6xl gap-8 px-5 py-10 sm:px-8 sm:py-14 md:grid-cols-[1fr_300px] md:items-end">
+        <div>
+          <p className="text-[11px] font-extrabold tracking-[.14em] text-[#ff967d]">A LITTLE LEARNING, EVERY DAY</p>
+          <h1 className="landing-title mt-3 max-w-xl text-[clamp(2.5rem,6vw,4.5rem)] font-semibold leading-[.99] tracking-[-.055em]">Big ideas.<br /><span className="landing-title-accent font-serif font-medium italic text-[#d8ed72]">Small steps.</span></h1>
+          <p className="mt-5 text-sm font-medium text-[#d6d9e1]">Pick a quiz. Find a new idea. Pass it on.</p>
+        </div>
+        <aside className="relative overflow-hidden rounded-[22px] bg-[#d8ed72] px-5 py-4 text-[#202a3c] shadow-[0_14px_36px_#090f2150] sm:px-6 sm:py-5" aria-label="Quiz library information">
+          <span className="absolute -right-7 -top-10 z-0 size-28 rotate-12 rounded-full border-[14px] border-[#ff967d]" aria-hidden="true" />
+          <p className="relative z-10 text-[11px] font-bold uppercase tracking-[.12em]">Your next good question</p>
+          <div className="relative z-10 mt-4 flex items-end justify-between gap-3"><p className="text-4xl font-bold leading-none tracking-tight">{result?.total ?? "—"}<span className="ml-2 text-sm font-semibold tracking-normal">{status === "all" ? "quizzes" : `${status} quizzes`}</span></p><span className="rounded-full bg-[#202a3c] px-3 py-1.5 text-[10px] font-semibold text-white">Open to all</span></div>
+        </aside>
+      </div>
     </section>
 
-    <section className="mx-auto max-w-6xl px-5 pb-16 sm:px-8">
-      <div className="mb-5 flex flex-col gap-4 border-b border-[#e4e9e3] pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div><p className="text-[10px] font-bold tracking-[.17em] text-[#89938c]">THE QUIZ LIBRARY</p><h2 className="mt-2 text-2xl font-semibold tracking-tight">Find your next quiz</h2></div>
-        <form action="/" className="grid gap-2 sm:grid-cols-[minmax(180px,1fr)_150px_auto]">
-          <input className="min-h-10 rounded-lg border border-[#dfe6df] bg-white px-3 text-sm outline-none focus:border-[#78977d]" type="search" name="search" placeholder="Search quizzes" defaultValue={search} />
-          <select className="min-h-10 rounded-lg border border-[#dfe6df] bg-white px-3 text-sm" name="status" defaultValue={status} aria-label="Filter quizzes by status">{statuses.map((item) => <option key={item} value={item}>{item === "all" ? "All quizzes" : item[0].toUpperCase() + item.slice(1)}</option>)}</select>
-          <button className="min-h-10 rounded-lg bg-[#355d49] px-4 text-sm font-semibold text-white hover:bg-[#294b39]">Apply</button>
+    <section className="landing-library min-h-[60vh] px-5 pb-20 pt-8 sm:px-8 sm:pt-10">
+      <div className="mx-auto max-w-6xl">
+      <div className="mb-5 flex flex-col gap-4 border-b border-[#deddd3] pb-5 lg:flex-row lg:items-center lg:justify-between">
+        <div><p className="text-[10px] font-bold tracking-[.14em] text-[#7d8186]">BROWSE THE LIBRARY</p><h2 className="mt-1 text-[21px] font-semibold tracking-tight">Pick a quiz</h2></div>
+        <form action="/" className="flex w-full gap-2 sm:max-w-[370px]">
+          <label className="sr-only" htmlFor="quiz-search">Search quizzes</label>
+          <input id="quiz-search" className="min-h-10 min-w-0 flex-1 rounded-lg border border-[#d8d8d1] bg-white px-3.5 text-sm outline-none transition placeholder:text-[#90949a] focus:border-[#5262b8] focus:ring-4 focus:ring-[#5262b8]/10" type="search" name="search" placeholder="Search quizzes" defaultValue={search} />
+          {status !== "all" && <input type="hidden" name="status" value={status} />}
+          <button className="min-h-10 shrink-0 rounded-lg bg-[#5262b8] px-4 text-xs font-bold text-white transition hover:bg-[#414f9b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5262b8]">Go</button>
         </form>
       </div>
 
-      {!result ? <div className="rounded-2xl border border-[#e5ebe4] bg-white px-6 py-12 text-center"><h3 className="font-semibold">Quizzes are loading</h3><p className="mt-2 text-sm text-[#838b85]">Please refresh in a moment.</p></div> : result.data.length === 0 ? <div className="rounded-2xl border border-dashed border-[#dfe6df] bg-white px-6 py-14 text-center"><span className="text-2xl text-[#c18a4c]">✳</span><h3 className="mt-3 font-semibold">No quizzes found</h3><p className="mt-2 text-sm text-[#838b85]">Try another filter, or check back soon for new quizzes.</p></div> : <>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{result.data.map((quiz) => <article key={quiz.id} className="flex min-h-56 flex-col rounded-2xl border border-[#e5ebe4] bg-white p-5 shadow-[0_5px_20px_#26342e08]">
-          <div className="flex items-start justify-between gap-3"><span className={`rounded-full px-3 py-1 text-[10px] font-bold capitalize ${quiz.status === "active" ? "bg-[#edf5ed] text-[#527b5b]" : quiz.status === "upcoming" ? "bg-[#fbf3e8] text-[#a87a43]" : "bg-[#f1f2f0] text-[#727a73]"}`}>{quiz.status}</span><span className="text-[10px] text-[#89938c]">{quiz.language === "hi" ? "Hindi" : "English"}</span></div>
-          <h3 className="mt-4 text-lg font-semibold leading-snug">{quiz.title}</h3><p className="mt-2 line-clamp-2 text-sm leading-5 text-[#838b85]">{quiz.description || quiz.chapter || "A Tarnam Pathshala quiz"}</p>
-          <div className="mt-auto flex items-end justify-between pt-5"><span className="text-xs text-[#89938c]">{quiz.question_count} questions · {quiz.participant_count} {quiz.participant_count === 1 ? "attempt" : "attempts"}</span><Link href={`/quizzes/${quiz.id}`} className="rounded-lg bg-[#eef4ef] px-3 py-2 text-xs font-semibold text-[#45684f] no-underline hover:bg-[#e3eee4]">{quiz.status === "active" ? "View & take" : "View details"} →</Link></div>
-        </article>)}</div>
-        <nav aria-label="Quiz pages" className="mt-7 flex items-center justify-between"><span className="text-xs text-[#838b85]">Page {result.page} of {totalPages} · {result.total} quizzes</span><div className="flex gap-2">{result.page > 1 && <Link className="rounded-lg border border-[#dfe6df] bg-white px-3 py-2 text-xs font-semibold text-[#45684f] no-underline" href={pageHref(search, status, result.page - 1)}>← Previous</Link>}{result.page < totalPages && <Link className="rounded-lg border border-[#dfe6df] bg-white px-3 py-2 text-xs font-semibold text-[#45684f] no-underline" href={pageHref(search, status, result.page + 1)}>Next →</Link>}</div></nav>
+      <nav aria-label="Filter quizzes" className="mb-2 flex gap-1 overflow-x-auto pb-1">
+        {statuses.map((item) => <Link key={item} href={pageHref(search, item, 1)} aria-current={status === item ? "page" : undefined} className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold capitalize no-underline transition ${status === item ? "bg-[#cde85b] text-[#202a3c]" : "text-[#747982] hover:bg-white hover:text-[#202a3c]"}`}>{item === "all" ? "Everything" : item}</Link>)}
+      </nav>
+
+      {!result ? <div className="border-y border-[#dedbea] py-8"><h3 className="font-semibold">Quiz library unavailable</h3><p className="mt-1 text-sm text-[#747982]">We couldn’t reach the library. Please try again shortly.</p></div> : result.data.length === 0 ? <div className="py-12"><h3 className="font-semibold">Nothing here yet</h3><p className="mt-1 text-sm text-[#747982]">Try another search or filter.</p></div> : <>
+        <div className="divide-y divide-[#e3e1d8]">
+          {result.data.map((quiz, index) => <article key={quiz.id} className="group flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-6">
+            <span className={`hidden h-12 w-1 shrink-0 rounded-full sm:block ${index % 3 === 0 ? "bg-[#f36f55]" : index % 3 === 1 ? "bg-[#5262b8]" : "bg-[#b8d83f]"}`} aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <div className="mb-1.5 flex items-center gap-2"><span className={`text-[10px] font-bold uppercase tracking-[.08em] ${quiz.status === "active" ? "text-[#36805d]" : quiz.status === "upcoming" ? "text-[#c47a3f]" : "text-[#7d8186]"}`}>{quiz.status}</span><span className="text-[#c4c4bd]" aria-hidden="true">/</span><span className="text-[10px] font-semibold uppercase tracking-[.08em] text-[#858991]">{quiz.language === "hi" ? "Hindi" : "English"}</span></div>
+              <h3 className="text-[16px] font-semibold leading-snug tracking-[-.02em] text-[#202a3c]">{quiz.title}</h3>
+              <p className="mt-1 truncate text-xs text-[#777d85]">{quiz.chapter || quiz.description || "Tarnam Pathshala"}</p>
+            </div>
+            <div className="flex items-center justify-between gap-4 sm:justify-end">
+              <p className="text-[11px] text-[#777d85]">{quiz.question_count} questions <span className="mx-1 text-[#c4c4bd]">·</span> {quiz.participant_count} {quiz.participant_count === 1 ? "attempt" : "attempts"}</p>
+              <Link href={`/quizzes/${quiz.id}`} className="shrink-0 rounded-full px-3.5 py-2 text-xs font-bold text-[#5262b8] no-underline transition group-hover:bg-[#edeeff] hover:bg-[#edeeff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5262b8]">{quiz.status === "active" ? "Take quiz" : "Details"}<span className="ml-1.5" aria-hidden="true">→</span></Link>
+            </div>
+          </article>)}
+        </div>
+        <nav aria-label="Quiz pages" className="mt-5 flex items-center justify-between border-t border-[#deddd3] pt-4"><span className="text-xs text-[#777d85]">{result.total} quizzes <span className="mx-1 text-[#c4c4bd]">·</span> Page {result.page} of {totalPages}</span><div className="flex gap-1">{result.page > 1 && <Link className="rounded-full px-3 py-2 text-xs font-semibold text-[#5262b8] no-underline hover:bg-[#edeeff]" href={pageHref(search, status, result.page - 1)}>← Prev</Link>}{result.page < totalPages && <Link className="rounded-full px-3 py-2 text-xs font-semibold text-[#5262b8] no-underline hover:bg-[#edeeff]" href={pageHref(search, status, result.page + 1)}>Next →</Link>}</div></nav>
       </>}
+      </div>
     </section>
   </main>;
 }
 
 function HomeLoading() {
-  return <main className="min-h-screen bg-[#f8faf7] text-[#26342e]">
-    <header className="flex h-[72px] items-center border-b border-[#e7ece6] bg-white px-5 sm:px-10">
-      <span className="text-sm font-semibold text-[#45684f]">Tarnam Pathshala</span>
-    </header>
-    <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8" aria-busy="true">
-      <div className="rounded-2xl border border-[#e5ebe4] bg-white px-6 py-12 text-center">
-        <h1 className="font-semibold">Loading quizzes</h1>
-        <p className="mt-2 text-sm text-[#838b85]">Please wait while we fetch the quiz library.</p>
-      </div>
-    </section>
-  </main>;
+  return <LoadingScreen title="Opening the quiz library" description="Finding the latest quizzes for you." />;
 }
 
 export default function Home({ searchParams }: { searchParams: Promise<Search> }) {
-  return <Suspense fallback={<HomeLoading />}>
-    <HomeContent searchParams={searchParams} />
-  </Suspense>;
+  return <Suspense fallback={<HomeLoading />}><HomeContent searchParams={searchParams} /></Suspense>;
 }

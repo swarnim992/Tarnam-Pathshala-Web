@@ -3,6 +3,7 @@ import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ClassroomManager, type Classroom, type Teacher } from "./classroom-manager";
+import { LoadingScreen } from "@/app/loading-screen";
 
 type ApiList<T> = { data: T[] };
 type ApiEnvelope<T> = { data: T };
@@ -11,7 +12,7 @@ export default function AdminClassroomsPage(props: {
   searchParams: Promise<{ error?: string; saved?: string }>;
 }) {
   return (
-    <Suspense fallback={<main className="form-page"><section className="form-panel" aria-busy="true"><h1>Classrooms</h1><p className="form-intro">Loading classroom management…</p></section></main>}>
+    <Suspense fallback={<LoadingScreen title="Opening classroom management" description="Loading the classroom list and teaching teams." />}>
       <AdminClassroomsContent {...props} />
     </Suspense>
   );

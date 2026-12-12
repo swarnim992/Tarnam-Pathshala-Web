@@ -2,9 +2,10 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { TeacherContentLoading } from "@/app/teacher/loading-content";
 
 export default function NewQuizPage() {
-  return <Suspense fallback={<main className="form-page"><section className="form-panel" aria-busy="true"><h1>Loading quiz creator...</h1></section></main>}><NewQuizContent /></Suspense>;
+  return <Suspense fallback={<TeacherContentLoading label="the quiz creator" />}><NewQuizContent /></Suspense>;
 }
 
 async function NewQuizContent() {

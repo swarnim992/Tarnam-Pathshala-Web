@@ -1,8 +1,8 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { TeacherContentLoading } from "@/app/teacher/loading-content";
 
 type Classroom = {
   id: string;
@@ -12,29 +12,7 @@ type Classroom = {
   status: string;
 };
 
-export default function TeacherClassroomsPage() {
-  return (
-    <Suspense fallback={<TeacherClassroomsLoading />}>
-      <TeacherClassroomsContent />
-    </Suspense>
-  );
-}
-
-function TeacherClassroomsLoading() {
-  return (
-    <main className="form-page">
-      <header className="form-topbar">
-        <Link href="/teacher" className="form-brand"><span className="brand-mark">à¥</span><span><strong>tarnam</strong><small>PATHSHALA</small></span></Link>
-        <Link href="/teacher" className="form-back">â† Back to workspace</Link>
-      </header>
-      <section className="form-panel" aria-busy="true">
-        <div className="eyebrow">YOUR TEACHING SPACE</div>
-        <h1>Your classrooms</h1>
-        <p className="form-intro">Loading your assigned classrooms…</p>
-      </section>
-    </main>
-  );
-}
+export default function TeacherClassroomsPage() { return <Suspense fallback={<TeacherContentLoading label="your classrooms" />}><TeacherClassroomsContent /></Suspense>; }
 
 async function TeacherClassroomsContent() {
   // Supabase auth can read the current time while validating token expiry.
@@ -78,11 +56,12 @@ async function TeacherClassroomsContent() {
 
   const teacherName = String(user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "Teacher");
   return (
-    <main className="form-page">
-      <header className="form-topbar">
-        <Link href="/teacher" className="form-brand"><span className="brand-mark">ॐ</span><span><strong>tarnam</strong><small>PATHSHALA</small></span></Link>
+    <>
+      <section className="section-heading"><div><div className="section-kicker">YOUR TEACHING SPACE</div><h2>Your classrooms</h2></div></section>
+      <div>
+      {/*
+        <Link href="/teacher" className="form-brand"><span className="brand-mark">T</span><span><strong>tarnam</strong><small>PATHSHALA</small></span></Link>
         <Link href="/teacher" className="form-back">← Back to workspace</Link>
-      </header>
       <section className="form-panel">
         <div className="eyebrow">YOUR TEACHING SPACE</div>
         <h1>Your classrooms</h1>
@@ -97,7 +76,11 @@ async function TeacherClassroomsContent() {
             </article>
           ))}</div>
         )}
+      </section> */}
+      <section className="quiz-list" aria-label="Assigned classrooms">
+        {error ? <p className="form-error">{error}</p> : classrooms.length === 0 ? <div className="empty-quizzes"><span>⌂</span><strong>No classrooms assigned yet</strong><p>Ask your administrator to create a classroom and assign you to it.</p></div> : classrooms.map((classroom) => <article key={classroom.id} className="quiz-row"><div className="quiz-details"><h3>{classroom.name}</h3><p>{classroom.academic_session || "No academic session"}{classroom.description ? ` · ${classroom.description}` : ""}</p></div><span className={`status-pill ${classroom.status === "active" ? "published" : "draft"}`}><i />{classroom.status}</span></article>)}
       </section>
-    </main>
+      </div>
+    </>
   );
 }

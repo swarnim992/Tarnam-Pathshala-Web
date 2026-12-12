@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { TeacherContentLoading } from "@/app/teacher/loading-content";
 import { QuizEditor, type EditorQuestion, type EditorQuiz, type EditorSource } from "./quiz-editor";
 
 type ApiEnvelope<T> = { data: T };
@@ -10,7 +11,7 @@ type ApiEnvelope<T> = { data: T };
 type QuizDetailPageProps = { params: Promise<{ quizId: string }>; searchParams: Promise<{ saved?: string; deleted?: string; generated?: string; source?: string; published?: string; ended?: string; error?: string }> };
 
 export default function QuizDetailPage(props: QuizDetailPageProps) {
-  return <Suspense fallback={<main className="form-page"><section className="form-panel" aria-busy="true"><h1>Loading quiz...</h1></section></main>}><QuizDetailContent {...props} /></Suspense>;
+  return <Suspense fallback={<TeacherContentLoading label="your quiz" />}><QuizDetailContent {...props} /></Suspense>;
 }
 
 async function QuizDetailContent({ params, searchParams }: QuizDetailPageProps) {

@@ -94,38 +94,37 @@ export function ClassroomManager({
   };
 
   return (
-    <main className="min-h-screen bg-[#f8faf7] text-[#26342e]">
-      <aside className="fixed inset-y-0 left-0 hidden w-[245px] flex-col border-r border-[#e7ece6] bg-white px-4 py-7 md:flex">
-        <a href="/teacher" className="flex items-center gap-3 px-2 text-inherit no-underline">
-          <span className="grid size-10 place-items-center rounded-xl bg-[#355d49] text-xl text-white">ॐ</span>
-          <span><strong className="block text-lg leading-none">tarnam</strong><small className="mt-1 block text-[9px] font-bold tracking-[.2em] text-[#89938c]">PATHSHALA</small></span>
+    <main className="landing-page min-h-screen text-[#202a3c]">
+      <aside className="sidebar admin-sidebar">
+        <a href="/teacher" className="brand" aria-label="Tarnam Pathshala home">
+          <span className="brand-mark">T</span>
+          <span><strong>tarnam</strong><small>PATHSHALA</small></span>
         </a>
-        <div className="mb-3 mt-12 px-3 text-[10px] font-bold tracking-[.17em] text-[#929990]">ADMIN WORKSPACE</div>
-        <a href="/teacher" className="mb-2 rounded-lg px-3 py-3 text-sm font-semibold text-[#59655d] hover:bg-[#f5f8f3]">Teaching workspace</a>
-        <a href="/admin/classrooms" className="rounded-lg bg-[#eef4ef] px-3 py-3 text-sm font-semibold text-[#355d49]">⌂ <span className="ml-2">Classrooms</span></a>
-        <div className="mt-auto border-t border-[#e9ece7] pt-4">
-          <p className="mb-4 text-xs leading-relaxed text-[#778179]">Manage learning groups and their teaching teams.</p>
-          <form action={signOut}><button className="w-full rounded-lg border border-[#e1e7e0] px-3 py-2 text-left text-sm text-[#58645c]">Sign out</button></form>
+        <div className="workspace-label">ADMIN WORKSPACE</div>
+        <nav className="main-nav" aria-label="Admin navigation">
+          <a href="/teacher" className="nav-item"><span className="nav-icon">&#9635;</span>Teaching space</a>
+          <a href="/admin/classrooms" className="nav-item active"><span className="nav-icon">&#8962;</span>Classrooms</a>
+          <Link href="/teacher/settings" className="nav-item"><span className="nav-icon">&#9881;</span>Settings</Link>
+        </nav>
+        <div className="sidebar-bottom">
+          <form action={signOut} className="profile-row"><span className="avatar">A</span><span className="profile-info"><strong>Administrator</strong><small>Super admin</small></span><button className="sign-out" type="submit">Sign out</button></form>
         </div>
       </aside>
 
-      <section className="md:ml-[245px]">
-        <header className="flex h-[66px] items-center justify-between border-b border-[#e7ece6] bg-white/80 px-5 sm:px-8">
-          <div className="text-xs text-[#8a928c]">Admin <span className="mx-2 text-[#b8beb9]">/</span> <strong className="font-semibold text-[#3b4840]">Classrooms</strong></div>
-          <form action={signOut} className="md:hidden"><button className="text-xs font-semibold text-[#52705a]">Sign out</button></form>
-          <div className="flex items-center gap-4"><Link href="/teacher" className="text-xs font-semibold text-[#52705a]">Teaching workspace</Link><Link href="/teacher/settings" className="text-xs font-semibold text-[#52705a]">Account settings</Link><span className="hidden text-xs text-[#89928b] md:block">Super admin workspace</span></div>
+      <section className="main-content admin-main">
+        <header className="topbar admin-topbar">
+          <div className="breadcrumb">Admin <span>/</span> <strong>Classrooms</strong></div>
+          <div className="topbar-actions"><span className="topbar-date">Super admin workspace</span><form action={signOut}><button className="sign-out top-sign-out" type="submit">Sign out</button></form></div>
         </header>
 
-        <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-11">
+        <div className="content-wrap admin-content">
           <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
             <div>
               <div className="text-[10px] font-bold tracking-[.17em] text-[#718077]">LEARNING STRUCTURE</div>
-              <h1 className="mt-3 text-3xl font-medium tracking-tight sm:text-[38px]">Classrooms</h1>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#838b85]">Create configurable cohorts and assign teachers. Classroom membership is managed separately from quiz participation.</p>
+              <h1 className="mt-3 text-[clamp(31px,3vw,38px)] font-semibold tracking-tight">Classrooms</h1>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#838b85]">Create cohorts and assign teaching teams.</p>
             </div>
-            <div className="flex gap-2 rounded-xl border border-[#e4eae3] bg-white px-4 py-3 text-xs text-[#6f7a72]">
-              <span className="text-base text-[#c18a4c]">✳</span><span><strong className="block text-[#3b4840]">{classrooms.length} active</strong>classrooms</span>
-            </div>
+            <span className="rounded-full bg-[#edeeff] px-3 py-1.5 text-xs font-semibold text-[#5262b8]">{classrooms.length} active</span>
           </div>
 
           {errorMessage && <div role="alert" className="mt-6 rounded-lg border border-[#efd8cf] bg-[#fff8f5] px-4 py-3 text-sm text-[#8f4d39]">{errorMessage}</div>}

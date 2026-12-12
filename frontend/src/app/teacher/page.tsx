@@ -1,15 +1,11 @@
-import { redirect } from "next/navigation";
-import Link from "next/link";
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { io } from "next/cache";
 import { Dashboard } from "@/app/dashboard-client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { TeacherContentLoading } from "@/app/teacher/loading-content";
 
 type DraftQuiz = { id: string; title: string; description: string | null; language: string; chapter: string | null; status: string; updated_at: string };
-
-function TeacherLoading() {
-  return <main className="login-page"><div className="login-card"><span className="brand-mark">&#2384;</span><p>Loading your workspace…</p></div></main>;
-}
 
 async function TeacherHomeContent() {
   await io();
@@ -46,12 +42,11 @@ async function TeacherHomeContent() {
   } catch {
     apiMessage = "The API is not connected. Start FastAPI and configure its database to load saved drafts.";
   }
-  const adminShortcut = isAdmin ? <Link href="/admin/classrooms" className="nav-item"><span className="nav-icon">Admin</span>Admin workspace</Link> : null;
-  return <Dashboard drafts={drafts} teacherName={teacherName} apiMessage={apiMessage} adminShortcut={adminShortcut} />;
+  return <Dashboard drafts={drafts} teacherName={teacherName} apiMessage={apiMessage} isAdmin={isAdmin} />;
 }
 
 
 
 export default function TeacherHome() {
-  return <Suspense fallback={<TeacherLoading />}><TeacherHomeContent /></Suspense>;
+  return <Suspense fallback={<TeacherContentLoading label="your workspace" />}><TeacherHomeContent /></Suspense>;
 }

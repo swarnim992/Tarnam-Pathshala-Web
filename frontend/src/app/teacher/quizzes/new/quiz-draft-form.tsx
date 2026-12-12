@@ -8,7 +8,7 @@ export function QuizDraftForm() {
   const [state, action, pending] = useActionState(createQuizDraft, {});
   return (
     <main className="form-page">
-      <header className="form-topbar"><Link className="form-brand" href="/teacher"><span className="brand-mark">ॐ</span><strong>tarnam <small>PATHSHALA</small></strong></Link><Link className="form-back" href="/teacher">← Back to workspace</Link></header>
+      <header className="form-topbar"><Link className="form-brand" href="/teacher"><span className="brand-mark">T</span><strong>tarnam <small>PATHSHALA</small></strong></Link><Link className="form-back" href="/teacher">← Back to workspace</Link></header>
       <section className="form-panel">
         <div className="eyebrow"><span className="eyebrow-dot" /> QUIZ LIBRARY</div>
         <h1>Create a quiz draft</h1>
