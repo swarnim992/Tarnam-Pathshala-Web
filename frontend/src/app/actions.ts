@@ -454,6 +454,27 @@ export async function deleteQuestionDraft(formData: FormData): Promise<void> {
   redirect(`/teacher/quizzes/${quizId}?deleted=1`);
 }
 
+export async function deleteQuiz(formData: FormData): Promise<void> {
+  const quizId = String(formData.get("quiz_id") ?? "");
+  if (!quizId) redirect("/teacher/quizzes");
+  const token = await getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBase()}/quizzes/${quizId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+  } catch {
+    redirect("/teacher/quizzes?error=delete");
+  }
+  if (!response.ok) redirect("/teacher/quizzes?error=delete");
+  revalidatePath("/teacher/quizzes");
+  revalidatePath(`/teacher/quizzes/${quizId}`);
+  revalidatePath("/");
+  redirect("/teacher/quizzes?deleted=1");
+}
+
 export async function saveTextSource(formData: FormData): Promise<void> {
   const quizId = String(formData.get("quiz_id") ?? "");
   const quizVersion = Number(formData.get("quiz_version"));

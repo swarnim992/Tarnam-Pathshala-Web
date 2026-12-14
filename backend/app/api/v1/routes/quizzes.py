@@ -68,7 +68,7 @@ def extract_text(payload: ExtractTextRequest, user: User = Depends(get_current_u
 
 
 def visible_quiz_statement(user: User):
-    statement = select(Quiz)
+    statement = select(Quiz).where(Quiz.is_active.is_(True))
     if user.role != "super_admin":
         statement = statement.where(Quiz.owner_teacher_id == user.id)
     return statement
@@ -116,6 +116,18 @@ def list_quizzes(
         data=[QuizRead.model_validate(quiz) for quiz in items],
         meta=PaginationMeta(page=page, page_size=page_size, total=total),
     )
+
+
+@router.delete("/{quiz_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_quiz(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    quiz = get_visible_quiz(db, user, quiz_id)
+    quiz.is_active = False
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{quiz_id}", response_model=QuizEnvelope)

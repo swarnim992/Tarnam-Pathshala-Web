@@ -1,9 +1,8 @@
 name: Deploy production
 
 on:
-  push:
-    branches:
-      - main
+  # Deployment is temporarily disabled. Re-enable the main push trigger when ready.
+  workflow_dispatch:
 
 permissions:
   contents: read

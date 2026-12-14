@@ -59,7 +59,7 @@ def public_quiz_query():
     return (
         select(Quiz, QuizVersion)
         .join(QuizVersion, QuizVersion.id == Quiz.current_version_id)
-        .where(Quiz.status.in_({"published", "completed"}))
+        .where(Quiz.is_active.is_(True), Quiz.status.in_({"published", "completed"}))
         .options(selectinload(QuizVersion.questions))
     )
 
@@ -117,7 +117,7 @@ def read_active_quiz_questions(
     quiz_id: UUID,
     db: Session = Depends(get_db),
 ) -> list[PublicQuestion]:
-    quiz = db.get(Quiz, quiz_id)
+    quiz = db.scalar(select(Quiz).where(Quiz.id == quiz_id, Quiz.is_active.is_(True)))
     now = datetime.now(timezone.utc)
     if quiz is None or quiz.current_version_id is None or quiz_state(quiz, now) not in {"active", "past"}:
         raise HTTPException(status_code=409, detail="This quiz is not currently open.")
@@ -144,7 +144,7 @@ def read_active_quiz_questions(
 
 @router.get("/{quiz_id}/leaderboard", response_model=LeaderboardResponse)
 def read_leaderboard(quiz_id: UUID, db: Session = Depends(get_db)) -> LeaderboardResponse:
-    quiz = db.get(Quiz, quiz_id)
+    quiz = db.scalar(select(Quiz).where(Quiz.id == quiz_id, Quiz.is_active.is_(True)))
     if quiz is None or quiz.current_version_id is None or quiz.status not in {"published", "completed"}:
         raise HTTPException(status_code=404, detail="Quiz not found.")
     rows = db.execute(
@@ -211,7 +211,7 @@ def submit_quiz_attempt(
     db: Session = Depends(get_db),
     session: StudentSession = Depends(get_current_student),
 ) -> PublicAttemptResult:
-    quiz = db.get(Quiz, quiz_id)
+    quiz = db.scalar(select(Quiz).where(Quiz.id == quiz_id, Quiz.is_active.is_(True)))
     now = datetime.now(timezone.utc)
     if quiz is None or quiz.current_version_id is None or quiz_state(quiz, now) != "active":
         raise HTTPException(status_code=409, detail="This quiz is not currently open.")
