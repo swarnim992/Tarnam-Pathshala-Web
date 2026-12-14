@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
@@ -41,10 +42,29 @@ from app.schemas.quiz import (
     SourceTextCreate,
 )
 from app.services.quiz_generation import QuizGenerationError, generate_questions
+from app.services.text_extraction import TextExtractionError, extract_text_from_image
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
 questions_router = APIRouter(prefix="/questions", tags=["questions"])
 sources_router = APIRouter(prefix="/sources", tags=["quiz sources"])
+
+
+class ExtractTextRequest(BaseModel):
+    image_data_url: str = Field(min_length=1, max_length=12_000_000)
+
+
+class ExtractTextResponse(BaseModel):
+    text: str
+
+
+@router.post("/extract-text", response_model=ExtractTextResponse)
+def extract_text(payload: ExtractTextRequest, user: User = Depends(get_current_user)) -> ExtractTextResponse:
+    del user
+    try:
+        return ExtractTextResponse(text=extract_text_from_image(payload.image_data_url))
+    except TextExtractionError as exc:
+        status_code = 503 if "not configured" in str(exc) else 502
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
 
 def visible_quiz_statement(user: User):

@@ -1,9 +1,9 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState, type PointerEvent } from "react";
 import { useActionState } from "react";
-import { deleteQuestionDraft, deleteTextSource, endQuiz, generateQuestionsDraft, publishQuiz, saveQuestionDraft, saveTextSource, type ActionState } from "@/app/actions";
+import { deleteQuestionDraft, deleteTextSource, endQuiz, extractSourceText, generateQuestionsDraft, publishQuiz, saveQuestionDraft, saveTextSource, type ActionState, type TextExtractionState } from "@/app/actions";
 
 export type EditorQuiz = { id: string; title: string; description: string | null; language: string; chapter: string | null; status: string; version: number; current_version_id: string | null; starts_at: string | null; ended_at: string | null };
 export type EditorOption = { id: string; key: string; text: string; is_correct: boolean };
@@ -13,6 +13,7 @@ export type EditorSource = { id: string; quiz_id: string; source_type: string; l
 export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQuiz; questions: EditorQuestion[]; sources: EditorSource[]; notice?: string }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [sourceText, setSourceText] = useState("");
   return (
     <main className="form-page">
       <header className="form-topbar"><Link className="form-brand" href="/teacher"><span className="brand-mark">T</span><strong>tarnam <small>PATHSHALA</small></strong></Link><Link className="form-back" href="/teacher">← Back to workspace</Link></header>
@@ -21,7 +22,7 @@ export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQ
         {notice && <p className="editor-notice" role="status">{notice}</p>}
         <section className="editor-section"><div className="editor-section-head"><div><div className="section-kicker">SOURCE MATERIAL</div><h2>{sources.length} {sources.length === 1 ? "source" : "sources"}</h2></div></div><p className="editor-hint">Paste the approved chapter or lesson text that grounds this quiz. Source text is stored privately and is not treated as instructions.</p>
           {sources.length > 0 && <div className="editor-question-list">{sources.map((source) => <details className="editor-question-card" key={source.id}><summary className="cursor-pointer font-semibold">{source.label}<span className="ml-2 text-xs font-normal text-[#838b85]">{source.character_count.toLocaleString()} characters</span></summary><pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#f8faf7] p-3 text-xs leading-relaxed text-[#59655d]">{source.extracted_text}</pre>{quiz.status === "draft" && <form action={deleteTextSource} className="mt-3" onSubmit={(event) => { if (!window.confirm(`Remove source “${source.label}”?`)) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="source_id" value={source.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><button className="danger-button" type="submit">Remove source</button></form>}</details>)}</div>}
-          {quiz.status === "draft" ? <form action={saveTextSource} className="question-form"><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><label>Source label<input name="label" required maxLength={200} placeholder="e.g. Chapter 2 — Ahimsa" /></label><label>Paste source text<textarea name="text" rows={7} required maxLength={100000} placeholder="Paste the relevant approved text here…" /></label><div className="form-actions"><button className="primary-button" type="submit">Save source text</button></div></form> : <p className="editor-hint">Published source material is locked with this quiz version.</p>}
+          {quiz.status === "draft" ? <form action={saveTextSource} className="question-form"><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><label>Source label<input name="label" required maxLength={200} placeholder="e.g. Chapter 2 — Ahimsa" /></label><label>Source text<textarea name="text" rows={7} required maxLength={100000} value={sourceText} onChange={(event) => setSourceText(event.target.value)} placeholder="Paste the relevant approved text here, or scan a textbook photo…" /></label><TextbookScanner onText={(text) => setSourceText((current) => current ? `${current.trimEnd()}\n\n${text}` : text)} /><div className="form-actions"><button className="primary-button" type="submit">Save source text</button></div></form> : <p className="editor-hint">Published source material is locked with this quiz version.</p>}
         </section>
         <section className="editor-section"><div className="editor-section-head"><div><div className="section-kicker">QUESTION BANK</div><h2>{questions.length} {questions.length === 1 ? "question" : "questions"}</h2></div>{quiz.status === "draft" && (sources.length > 0 ? <button className="primary-button" type="button" onClick={() => { setEditing(null); setAdding((value) => !value); }}>{adding ? "Cancel" : "＋ Add question"}</button> : <span className="text-xs text-[#838b85]">Add a source before questions</span>)}</div>
           <p className="editor-hint">Add and review four-option MCQs. Your answer key stays private to teachers.</p>
@@ -40,6 +41,48 @@ export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQ
       </div>
     </main>
   );
+}
+
+function TextbookScanner({ onText }: { onText: (text: string) => void }) {
+  const [state, setState] = useState<TextExtractionState>({});
+  const [pending, setPending] = useState(false);
+  const [imageUrl, setImageUrl] = useState<string>();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [start, setStart] = useState<{ x: number; y: number }>();
+  const [crop, setCrop] = useState<{ x: number; y: number; width: number; height: number }>({ x: 0, y: 0, width: 100, height: 100 });
+  const point = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(100, (event.clientX - box.left) / box.width * 100)), y: Math.max(0, Math.min(100, (event.clientY - box.top) / box.height * 100)) };
+  };
+  async function scan() {
+    const image = imageRef.current;
+    if (!image) return;
+    const left = Math.round(crop.x / 100 * image.naturalWidth);
+    const top = Math.round(crop.y / 100 * image.naturalHeight);
+    const width = Math.round(crop.width / 100 * image.naturalWidth);
+    const height = Math.round(crop.height / 100 * image.naturalHeight);
+    if (width < 24 || height < 24) return;
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 2200 / Math.max(width, height));
+    canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+    canvas.getContext("2d")?.drawImage(image, left, top, width, height, 0, 0, canvas.width, canvas.height);
+    setPending(true);
+    const formData = new FormData();
+    formData.set("image_data_url", canvas.toDataURL("image/jpeg", 0.88));
+    const result = await extractSourceText({}, formData);
+    setState(result);
+    setPending(false);
+    if (result.text) onText(result.text);
+  }
+  return <div className="grid gap-2 rounded-xl border border-[#e5ebe4] bg-[#f8faf7] p-3">
+    <div className="flex flex-wrap items-center gap-3"><label className="secondary-button cursor-pointer">▣ Scan textbook photo<input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => { const file = event.target.files?.[0]; if (file) { setImageUrl(URL.createObjectURL(file)); setCrop({ x: 0, y: 0, width: 100, height: 100 }); } }} /></label><span className="text-xs text-[#838b85]">Take or upload a photo, then drag to select the text area.</span></div>
+    {imageUrl && <><div className="relative mx-auto max-h-[60vh] w-fit touch-none select-none overflow-hidden rounded-lg" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); setStart(point(event)); setCrop({ ...point(event), width: 0, height: 0 }); }} onPointerMove={(event) => { if (!start) return; const end = point(event); setCrop({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) }); }} onPointerUp={() => setStart(undefined)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}<img ref={imageRef} src={imageUrl} alt="Textbook page to crop" className="block max-h-[60vh] max-w-full object-contain" />
+      <div className="pointer-events-none absolute border-2 border-[#5262b8] bg-[#5262b8]/10" style={{ left: `${crop.x}%`, top: `${crop.y}%`, width: `${crop.width}%`, height: `${crop.height}%` }} />
+    </div><button type="button" className="primary-button justify-self-start" disabled={pending} onClick={() => void scan()}>{pending ? "Reading text…" : "Extract selected text"}</button></>}
+    {state.error && <p className="form-error" role="alert">{state.error}</p>}
+    {state.text && <p className="text-xs text-[#45684f]" role="status">Text added to the editable source field. Review it before saving.</p>}
+  </div>;
 }
 
 function GenerateQuestionsForm({ quizId, quizVersion, sources }: { quizId: string; quizVersion: number; sources: EditorSource[] }) {

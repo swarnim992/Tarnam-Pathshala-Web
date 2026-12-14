@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type ActionState = { error?: string };
+export type TextExtractionState = { error?: string; text?: string };
 export type FeedbackState = { error?: string; success?: string };
 export type StudentOtpState = { error?: string; phone?: string; claimCode?: string };
 export type StudentEnrollmentState = { error?: string; fullName?: string; claimCode?: string };
@@ -220,6 +221,25 @@ export async function endStudentMembership(formData: FormData): Promise<void> {
 
 function getApiBase() {
   return process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
+}
+
+export async function extractSourceText(_previous: TextExtractionState, formData: FormData): Promise<TextExtractionState> {
+  const imageDataUrl = String(formData.get("image_data_url") ?? "");
+  if (!imageDataUrl.startsWith("data:image/")) return { error: "Choose a photo to scan." };
+  const token = await getAccessToken();
+  try {
+    const response = await fetch(`${getApiBase()}/quizzes/extract-text`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ image_data_url: imageDataUrl }),
+      cache: "no-store",
+    });
+    if (!response.ok) return { error: response.status === 503 ? "Text extraction is not configured. Ask the administrator to set OCR model credentials." : "Could not read this photo. Try a clearer crop." };
+    const result = await response.json() as { text?: string };
+    return result.text?.trim() ? { text: result.text.trim() } : { error: "No readable text found. Try a closer, clearer crop." };
+  } catch {
+    return { error: "The API is unavailable. Your photo was not processed." };
+  }
 }
 
 export async function sendStudentOtp(_previous: StudentOtpState, formData: FormData): Promise<StudentOtpState> {

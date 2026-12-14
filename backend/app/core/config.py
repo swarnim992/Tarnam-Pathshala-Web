@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     quiz_ai_api_key: str | None = None
     quiz_ai_base_url: str = "https://api.openai.com/v1"
     quiz_ai_model: str = "gpt-4o-mini"
+    ocr_ai_api_key: str | None = None
+    ocr_ai_base_url: str | None = None
+    ocr_ai_model: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
