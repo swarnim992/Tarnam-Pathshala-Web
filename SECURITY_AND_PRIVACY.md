@@ -121,6 +121,9 @@ another profile is selected.
 -   Log provider/model/usage metadata without logging unnecessary
     personal data.
 -   Keep API keys only in server-side secret storage.
+-   Textbook images are cropped in the browser and sent to the configured vision provider only after the teacher selects extraction; do not persist or log image data or base64 payloads.
+-   OCR output is untrusted transcription. Teachers must review it before saving as quiz source material or generating questions.
+-   Limit image payloads to supported image types and bounded sizes; rate-limit extraction to control provider cost and abuse.
 
 ## 10. Data privacy and minors
 

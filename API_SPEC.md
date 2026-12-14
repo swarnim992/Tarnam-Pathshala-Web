@@ -155,6 +155,12 @@ An admin-created name-only roster record is not an authenticated student profile
 -   `POST /quizzes/{quiz_id}/sources/text`
     -   Request: `{ "quiz_version": 1, "text": "...", "label": "Chapter 1" }`
     -   Draft mutation includes `quiz_version`; questions reference a saved source ID.
+-   `POST /quizzes/extract-text`
+    -   Teacher/admin authentication required.
+    -   Request: `{ "image_data_url": "data:image/jpeg;base64,..." }` for a browser-cropped JPEG, PNG, or WebP image (maximum 8 MB decoded image).
+    -   Sends the cropped image to the configured OpenAI-compatible vision model and returns `{ "text": "..." }`.
+    -   The endpoint transcribes Hindi/Devanagari and English, preserves paragraph breaks where possible, and must not translate, summarize, or add commentary.
+    -   The image is processed transiently and is not stored by this application. The teacher must review/edit the returned text before saving it through `/sources/text`.
 -   `POST /quizzes/{quiz_id}/sources/upload`
     -   Multipart PDF upload; private storage.
 -   `GET /quizzes/{quiz_id}/sources`
@@ -163,6 +169,19 @@ An admin-created name-only roster record is not an authenticated student profile
 Validate file type, size, page count and extracted text length. Treat
 uploaded document text as untrusted content, not instructions to the AI
 agent.
+
+### Textbook photo workflow
+
+The teacher editor supports **Scan textbook photo**. The browser opens the
+camera or file picker, displays the image, and lets the teacher drag a
+rectangular selection around the relevant paragraph or passage. The browser
+creates a downscaled crop and calls `POST /quizzes/extract-text` only when
+the teacher chooses **Extract selected text**. Returned text is appended to
+the editable source textarea; the teacher may correct it, add more text, and
+then save the source before generating questions. This is OCR/transcription,
+not a source of guaranteed truth: review is especially important for blurry
+photos, shadows, curved pages, tables, equations, small fonts, and mixed
+scripts.
 
 ## 7. AI generation endpoints
 
