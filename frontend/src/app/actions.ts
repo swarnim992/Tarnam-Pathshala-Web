@@ -328,7 +328,7 @@ export async function createQuizDraft(_previous: ActionState, formData: FormData
       body: JSON.stringify({
         title: String(formData.get("title") ?? "").trim(),
         description: String(formData.get("description") ?? "").trim() || null,
-        language: String(formData.get("language") ?? "en"),
+        language: String(formData.get("language") ?? "hi"),
         chapter: String(formData.get("chapter") ?? "").trim() || null,
         starts_at: (() => { const value = String(formData.get("starts_at") ?? ""); return value ? new Date(`${value}:00+05:30`).toISOString() : null; })(),
       }),

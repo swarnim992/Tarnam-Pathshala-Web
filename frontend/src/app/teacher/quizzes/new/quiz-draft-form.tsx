@@ -16,7 +16,7 @@ export function QuizDraftForm() {
         <form action={action} className="quiz-form">
           <label>Quiz title<input name="title" required maxLength={240} placeholder="e.g. The Five Great Vows" /></label>
           <label>Short description <span className="optional">Optional</span><textarea name="description" rows={3} placeholder="What will students explore in this quiz?" /></label>
-          <div className="form-row"><label>Language<select name="language" defaultValue="en"><option value="en">English</option><option value="hi">Hindi</option></select></label><label>Chapter or topic <span className="optional">Optional</span><input name="chapter" placeholder="e.g. Chapter 3" /></label></div>
+          <div className="form-row"><label>Language<select name="language" defaultValue="hi"><option value="hi">Hindi</option><option value="en">English</option></select></label><label>Chapter or topic <span className="optional">Optional</span><input name="chapter" placeholder="e.g. Chapter 3" /></label></div>
           <label>Schedule for <span className="optional">Optional · India time</span><input name="starts_at" type="datetime-local" /></label>
           {state.error && <p className="form-error" role="alert">{state.error}</p>}
           <div className="form-actions"><Link className="secondary-button" href="/teacher">Cancel</Link><button className="primary-button" type="submit" disabled={pending}>{pending ? "Saving…" : "Save draft →"}</button></div>

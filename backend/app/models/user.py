@@ -137,7 +137,7 @@ class Quiz(Base):
     owner_teacher_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
     title: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
-    language: Mapped[str] = mapped_column(String(2), nullable=False, default="en")
+    language: Mapped[str] = mapped_column(String(2), nullable=False, default="hi")
     chapter: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class QuizCreate(BaseModel):
     title: str = Field(min_length=1, max_length=240)
     description: str | None = None
-    language: Literal["en", "hi"] = "en"
+    language: Literal["en", "hi"] = "hi"
     chapter: str | None = None
     starts_at: datetime | None = None
 
