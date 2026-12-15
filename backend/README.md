@@ -4,7 +4,7 @@ FastAPI service. API endpoints are versioned under `/api/v1`.
 
 The current endpoint inventory and not-yet-implemented target features are documented in [../IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md). `API_SPEC.md` describes the full planned contract.
 
-Set `SUPABASE_SERVICE_ROLE_KEY` in the backend environment to enable super-admin teacher creation and teacher password resets. Never expose this key to the frontend. Teacher creation provisions both the Supabase Auth account and the matching active `public.users` teacher profile.
+Set `SUPABASE_SECRET_KEY` in the backend environment to enable super-admin teacher creation and teacher password resets. This is the current Supabase server-side key; `SUPABASE_SERVICE_ROLE_KEY` remains supported as a legacy fallback. Never expose either key to the frontend. Teacher creation provisions both the Supabase Auth account and the matching active `public.users` teacher profile.
 
 ## Local development
 

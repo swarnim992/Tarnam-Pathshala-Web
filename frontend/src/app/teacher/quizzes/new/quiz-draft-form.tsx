@@ -7,9 +7,7 @@ import { createQuizDraft } from "@/app/actions";
 export function QuizDraftForm() {
   const [state, action, pending] = useActionState(createQuizDraft, {});
   return (
-    <main className="form-page">
-      <header className="form-topbar"><Link className="form-brand" href="/teacher"><span className="brand-mark">T</span><strong>tarnam <small>PATHSHALA</small></strong></Link><Link className="form-back" href="/teacher">← Back to workspace</Link></header>
-      <section className="form-panel">
+    <section className="form-panel workspace-form-panel">
         <div className="eyebrow"><span className="eyebrow-dot" /> QUIZ LIBRARY</div>
         <h1>Create a quiz draft</h1>
         <p className="form-intro">Start with the basics. You can add questions and source material after saving.</p>
@@ -22,7 +20,6 @@ export function QuizDraftForm() {
           <div className="form-actions"><Link className="secondary-button" href="/teacher">Cancel</Link><button className="primary-button" type="submit" disabled={pending}>{pending ? "Saving…" : "Save draft →"}</button></div>
         </form>
         <p className="form-note">A draft is private to you. Publishing and sharing are separate steps.</p>
-      </section>
-    </main>
+    </section>
   );
 }

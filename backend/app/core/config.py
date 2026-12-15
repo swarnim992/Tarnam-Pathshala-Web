@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str
     supabase_url: str
+    supabase_secret_key: str | None = None
+    # Retained for projects that still use Supabase's legacy key name.
     supabase_service_role_key: str | None = None
     supabase_jwt_secret: str | None = None
     supabase_jwt_issuer: str | None = None

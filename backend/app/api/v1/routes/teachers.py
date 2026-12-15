@@ -58,15 +58,18 @@ def require_admin(user: User) -> None:
 
 def admin_auth_request(method: str, path: str, payload: dict | None = None) -> httpx.Response:
     settings = get_settings()
-    if not settings.supabase_service_role_key:
+    # Supabase's current server-side key is the `sb_secret_...` key. Keep the
+    # legacy setting as a fallback for existing deployments, but send either
+    # key as an API key rather than as a JWT bearer token.
+    admin_key = settings.supabase_secret_key or settings.supabase_service_role_key
+    if not admin_key:
         raise HTTPException(status_code=503, detail="Teacher account management is not configured.")
     try:
         response = httpx.request(
             method,
             f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/{path}",
             headers={
-                "apikey": settings.supabase_service_role_key,
-                "Authorization": f"Bearer {settings.supabase_service_role_key}",
+                "apikey": admin_key,
                 "Content-Type": "application/json",
             },
             json=payload,

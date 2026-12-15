@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -35,15 +35,15 @@ async function QuizDetailContent({ params, searchParams }: QuizDetailPageProps) 
       fetch(`${apiBase}/quizzes/${quizId}/sources`, { headers, cache: "no-store" }),
     ]);
   } catch {
-    return <main className="form-page"><header className="form-topbar"><Link className="form-back" href="/teacher">? Back to workspace</Link></header><section className="form-panel"><h1>API unavailable</h1><p className="form-intro">Start the FastAPI server to load this saved quiz and its questions.</p></section></main>;
+    return <section className="form-panel workspace-form-panel"><h1>API unavailable</h1><p className="form-intro">Start the FastAPI server to load this saved quiz and its questions.</p><Link className="text-link" href="/teacher/quizzes">Back to quizzes</Link></section>;
   }
   if (quizResponse.status === 404 || questionsResponse.status === 404 || sourcesResponse.status === 404) notFound();
   if (quizResponse.status === 401 || questionsResponse.status === 401 || sourcesResponse.status === 401) redirect("/login");
   if (quizResponse.status === 403 || questionsResponse.status === 403 || sourcesResponse.status === 403) {
-    return <main className="form-page"><header className="form-topbar"><Link className="form-back" href="/teacher">? Back to workspace</Link></header><section className="form-panel"><h1>Teacher access required</h1><p className="form-intro">Your Supabase account needs an active teacher or administrator profile in the Pathshala database.</p></section></main>;
+    return <section className="form-panel workspace-form-panel"><h1>Teacher access required</h1><p className="form-intro">Your Supabase account needs an active teacher or administrator profile in the Pathshala database.</p><Link className="text-link" href="/teacher/quizzes">Back to quizzes</Link></section>;
   }
   if (!quizResponse.ok || !questionsResponse.ok || !sourcesResponse.ok) {
-    return <main className="form-page"><header className="form-topbar"><Link className="form-back" href="/teacher">? Back to workspace</Link></header><section className="form-panel"><h1>Could not load this draft</h1><p className="form-intro">Please return to your quiz library and try again.</p></section></main>;
+    return <section className="form-panel workspace-form-panel"><h1>Could not load this draft</h1><p className="form-intro">Please return to your quiz library and try again.</p><Link className="text-link" href="/teacher/quizzes">Back to quizzes</Link></section>;
   }
   const { data: quiz } = await quizResponse.json() as ApiEnvelope<EditorQuiz>;
   const { data: questions } = await questionsResponse.json() as ApiEnvelope<EditorQuestion[]>;

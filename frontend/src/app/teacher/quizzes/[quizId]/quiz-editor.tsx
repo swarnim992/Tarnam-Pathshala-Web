@@ -15,9 +15,7 @@ export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQ
   const [editing, setEditing] = useState<string | null>(null);
   const [sourceText, setSourceText] = useState("");
   return (
-    <main className="form-page">
-      <header className="form-topbar"><Link className="form-brand" href="/teacher"><span className="brand-mark">T</span><strong>tarnam <small>PATHSHALA</small></strong></Link><Link className="form-back" href="/teacher">← Back to workspace</Link></header>
-      <div className="editor-wrap">
+    <>
         <div className="editor-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> {quiz.status === "draft" ? "QUIZ DRAFT" : quiz.status === "completed" ? "PAST QUIZ" : "PUBLISHED QUIZ"}</div><h1>{quiz.title}</h1><p>{quiz.chapter ? `${quiz.chapter} · ` : ""}{quiz.language === "hi" ? "Hindi" : "English"}<span className="editor-separator">·</span><span className={`status-pill ${quiz.status === "published" ? "published" : quiz.status === "completed" ? "completed" : "draft"}`}><i />{quiz.status}</span></p></div><div className="flex flex-col items-end gap-2"><span className="editor-version">{quiz.status === "draft" ? `Draft v${quiz.version}` : "Immutable version"}</span>{quiz.status === "draft" && <form action={publishQuiz} onSubmit={(event) => { if (!window.confirm("Publish this quiz? This version will be immutable.")) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><input type="hidden" name="quiz_version" value={quiz.version} /><button className="primary-button" type="submit" disabled={questions.length === 0 || sources.length === 0 || questions.some((question) => !question.source_id)}>Publish quiz</button></form>}{quiz.status === "published" && <form action={endQuiz} onSubmit={(event) => { if (!window.confirm("Close this quiz to new attempts? The leaderboard will remain public.")) event.preventDefault(); }}><input type="hidden" name="quiz_id" value={quiz.id} /><button className="danger-button" type="submit">End quiz</button></form>}{quiz.status !== "draft" && <Link className="secondary-button" href={`/quizzes/${quiz.id}`}>View public quiz →</Link>}</div></div>
         {notice && <p className="editor-notice" role="status">{notice}</p>}
         <section className="editor-section"><div className="editor-section-head"><div><div className="section-kicker">SOURCE MATERIAL</div><h2>{sources.length} {sources.length === 1 ? "source" : "sources"}</h2></div></div><p className="editor-hint">Paste the approved chapter or lesson text that grounds this quiz. Source text is stored privately and is not treated as instructions.</p>
@@ -38,8 +36,7 @@ export function QuizEditor({ quiz, questions, sources, notice }: { quiz: EditorQ
           </article>)}</div>
         </section>
         <footer className="editor-footer"><span>Drafts save to your teacher account.</span><Link className="secondary-button" href="/teacher">Done for now</Link></footer>
-      </div>
-    </main>
+    </>
   );
 }
 
