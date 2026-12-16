@@ -51,21 +51,24 @@ pytest
 
 If `TEST_DATABASE_URL` is unset it defaults to `postgresql+psycopg://tarnam:tarnam@localhost/tarnam_test`. Authentication is stubbed in tests with an `X-Test-User` header; no Supabase project is needed.
 
-## AI-assisted quiz generation (Groq)
+## AI-assisted quiz generation (Gemini)
 
-Question generation uses Groq's OpenAI-compatible Chat Completions API. Configure these variables in `backend/.env` (or the backend deployment's secret/environment settings):
+Question generation uses any OpenAI-compatible Chat Completions API; Google Gemini is the recommended default. Create a key in Google AI Studio (aistudio.google.com, **Get API key**) and configure these variables in `backend/.env` (or the backend deployment's environment settings):
 
 ```dotenv
-QUIZ_AI_API_KEY=your_groq_api_key
-QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1
-QUIZ_AI_MODEL=qwen/qwen3.8-27b
+QUIZ_AI_API_KEY=your_gemini_api_key
+QUIZ_AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+QUIZ_AI_MODEL=gemini-2.5-flash
+QUIZ_AI_REASONING_EFFORT=low   # limits thinking tokens
+QUIZ_AI_MAX_TOKENS=8192
+QUIZ_AI_BATCH_SIZE=5
 ```
 
-`qwen/qwen3.8-27b` is the configured model; [Groq documents its multilingual support and JSON mode](https://console.groq.com/docs/model/qwen/qwen3.8-27b). `QUIZ_AI_BASE_URL` and `QUIZ_AI_MODEL` are optional in code, but should be set as above when using Groq. The API key is required. Never put it in frontend environment variables or commit `.env`.
+Requests are split into batches of `QUIZ_AI_BATCH_SIZE` questions (10 questions = two calls of 5), each told which questions already exist so it does not repeat them. A short or unparseable batch is retried once; a rate-limit (HTTP 429) response is retried once after the provider's `retry-after`. Alternative (free Groq tier has low token limits): `QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1`, `QUIZ_AI_MODEL=qwen/qwen3.8-27b`, and leave `QUIZ_AI_REASONING_EFFORT` empty. The API key is required. Never put it in frontend environment variables or commit `.env`.
 
-Textbook photo transcription uses an OpenAI-compatible vision endpoint. You may set `OCR_AI_API_KEY`, `OCR_AI_BASE_URL`, and `OCR_AI_MODEL` separately. If these are omitted, the quiz AI credentials/model are reused; for Groq use `QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1`, `QUIZ_AI_MODEL=qwen/qwen3.8-27b`, and the same `QUIZ_AI_API_KEY`. Use a vision-capable model for OCR; photo contents are sent to that provider only after the teacher selects **Extract selected text**. Images are cropped in the browser and are not stored by this application.
+Textbook photo transcription uses an OpenAI-compatible vision endpoint. You may set `OCR_AI_API_KEY`, `OCR_AI_BASE_URL`, and `OCR_AI_MODEL` separately. If these are omitted, the quiz AI key, base URL and model are reused (Gemini reads images, so no separate OCR settings are needed). Use a vision-capable model for OCR; photo contents are sent to that provider only after the teacher selects **Extract selected text**. Images are cropped in the browser and are not stored by this application.
 
 In the teacher quiz editor, save pasted source material first, then use **Generate questions** to choose that saved source and request 1–20 MCQs. The backend sends the selected source as reference material, asks the model to ignore instructions embedded in the source, and validates the response structure, four A–D choices, and exactly one marked answer. Generated questions are linked to the source and added as **unpublished drafts**; teachers must review and may edit them before publishing. Structural validation cannot guarantee factual correctness, so source-grounded teacher review is required.
 
-The endpoint is `POST /api/v1/quizzes/{quiz_id}/generate-questions` with `{ "quiz_version": 1, "source_id": "<saved-source-uuid>", "count": 5 }`. It runs synchronously in the API request (up to a 90-second provider timeout), not through a background job. The optimistic quiz version is checked after generation to avoid writing against a draft changed while the model request was running.
+The endpoint is `POST /api/v1/quizzes/{quiz_id}/generate-questions` with `{ "quiz_version": 1, "source_id": "<saved-source-uuid>", "count": 5 }`. It runs synchronously in the API request (each provider call has a 90-second timeout; large requests make several calls), not through a background job. The optimistic quiz version is checked after generation to avoid writing against a draft changed while the model request was running.
 

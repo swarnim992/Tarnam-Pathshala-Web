@@ -36,6 +36,7 @@ def extract_text_from_image(image_data_url: str) -> str:
             json={
                 "model": settings.ocr_ai_model or settings.quiz_ai_model,
                 "temperature": 0,
+                "max_tokens": settings.ocr_ai_max_tokens,
                 "messages": [
                     {"role": "system", "content": "Transcribe all visible printed text exactly as written. Support Hindi (Devanagari) and English, preserve paragraph breaks, punctuation, and numbers. Do not translate, summarize, correct, infer, or add commentary. Return only the transcription. If no text is readable, return an empty string."},
                     {"role": "user", "content": [
