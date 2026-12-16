@@ -26,7 +26,7 @@ export function AdminWorkspaceShell({ children, adminName }: { children: React.R
     startTransition(() => router.push(href));
   };
 
-  return <main className="app-shell min-h-screen text-[#202a3c]">
+  return <main className="app-shell min-h-screen text-[#2B1D14]">
     <aside className="sidebar admin-sidebar">
       <Link className="brand" href="/admin/classrooms" aria-label="Tarnam Pathshala home"><span className="brand-mark">T</span><span><strong>tarnam</strong><small>PATHSHALA</small></span></Link>
       <div className="workspace-label">ADMIN WORKSPACE</div>

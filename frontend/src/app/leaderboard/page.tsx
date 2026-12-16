@@ -19,16 +19,17 @@ function href(classroom: string, month: string) {
 
 async function Content({ searchParams }: { searchParams: Promise<Search> }) {
   const [params, lang] = await Promise.all([searchParams, getLang()]);
-  const now = new Date();
-  const thisMonth = currentMonth(now);
-  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month ?? "") ? params.month! : thisMonth;
+  const requested = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month ?? "") ? params.month! : "";
   const classroom = typeof params.classroom_id === "string" ? params.classroom_id.trim() : "";
-  const query = new URLSearchParams({ month });
+  const query = new URLSearchParams();
+  if (requested) query.set("month", requested);
   if (classroom) query.set("classroom_id", classroom);
   const [board, classes] = await Promise.all([
-    apiGet<{ data: MonthlyRow[] }>(`/public/leaderboard/monthly?${query}`),
+    apiGet<{ data: MonthlyRow[]; month?: string }>(`/public/leaderboard/monthly?${query}`),
     apiGet<{ data: ClassChip[] }>("/public/classrooms"),
   ]);
+  const thisMonth = currentMonth(new Date());
+  const month = requested || board?.month || thisMonth;
   const chips = [{ id: "", name: t(lang, "home.chipAll") }, ...(classes?.data ?? []), { id: "public", name: t(lang, "home.chipPublic") }];
 
   return <ParticipantShell lang={lang}>
