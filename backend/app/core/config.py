@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     quiz_ai_max_tokens: int = 8192
     quiz_ai_batch_size: int = 5
     quiz_ai_reasoning_effort: str | None = None
+    quiz_ai_timeout_seconds: float = 120.0
     ocr_ai_api_key: str | None = None
     ocr_ai_base_url: str | None = None
     ocr_ai_model: str | None = None

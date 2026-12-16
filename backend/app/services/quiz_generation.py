@@ -1,6 +1,8 @@
 import json
 import logging
 import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -48,33 +50,49 @@ SYSTEM_PROMPT = (
     "Hindi by default when Hindi is requested. Include a concise explanation grounded in the source. "
     "If 'avoid_repeating_these_questions' is provided, do not repeat or paraphrase any of those questions; "
     "cover different facts or concepts from the source. "
+    "If 'batch_focus' is provided, follow it: concentrate mainly on that part of the source while staying faithful to the whole. "
     "Return only a JSON object with a 'questions' array."
 )
 
 _MAX_RETRY_AFTER_SECONDS = 20
+_SERVER_ERROR_RETRY_SECONDS = 3
+_RETRYABLE_SERVER_ERRORS = {500, 502, 503, 504}
+_MAX_PARALLEL_BATCHES = 4
 
 
 def _is_valid(question: GeneratedQuestion) -> bool:
     return {option.key for option in question.options} == {"A", "B", "C", "D"} and sum(option.is_correct for option in question.options) == 1
 
 
-def _post_with_rate_limit_retry(url: str, headers: dict, request: dict) -> httpx.Response:
-    response = httpx.post(url, headers=headers, json=request, timeout=90.0)
+def _post_with_retry(url: str, headers: dict, request: dict, timeout: float) -> httpx.Response:
+    """POST once more after a rate limit (429) or transient server error (500/502/503/504)."""
+    response = httpx.post(url, headers=headers, json=request, timeout=timeout)
+    wait = None
     if response.status_code == 429:
         try:
             wait = float(response.headers.get("retry-after", 5))
         except ValueError:
             wait = 5.0
         wait = max(0.0, min(wait, _MAX_RETRY_AFTER_SECONDS))
-        logger.warning("AI quiz provider returned HTTP 429; retrying once in %.0fs", wait)
+    elif response.status_code in _RETRYABLE_SERVER_ERRORS:
+        wait = float(_SERVER_ERROR_RETRY_SECONDS)
+    if wait is not None:
+        logger.warning("AI quiz provider returned HTTP %s; retrying once in %.0fs", response.status_code, wait)
         time.sleep(wait)
-        response = httpx.post(url, headers=headers, json=request, timeout=90.0)
+        response = httpx.post(url, headers=headers, json=request, timeout=timeout)
     response.raise_for_status()
     return response
 
 
 def _generate_batch(
-    *, title: str, chapter: str | None, language: str, source_text: str, count: int, already_generated: list[str]
+    *,
+    title: str,
+    chapter: str | None,
+    language: str,
+    source_text: str,
+    count: int,
+    already_generated: list[str],
+    focus: str | None = None,
 ) -> list[GeneratedQuestion]:
     """One provider call. Returns only valid questions, at most `count` (may be fewer)."""
     settings = get_settings()
@@ -97,6 +115,8 @@ def _generate_batch(
             }],
         },
     }
+    if focus:
+        user_payload["batch_focus"] = focus
     if already_generated:
         user_payload["avoid_repeating_these_questions"] = already_generated
     request = {
@@ -112,10 +132,11 @@ def _generate_batch(
     if settings.quiz_ai_reasoning_effort:
         request["reasoning_effort"] = settings.quiz_ai_reasoning_effort
     try:
-        response = _post_with_rate_limit_retry(
+        response = _post_with_retry(
             f"{settings.quiz_ai_base_url.rstrip('/')}/chat/completions",
             {"Authorization": f"Bearer {settings.quiz_ai_api_key}"},
             request,
+            settings.quiz_ai_timeout_seconds,
         )
         body = response.json()
         choice = body["choices"][0]
@@ -145,33 +166,73 @@ def _generate_batch(
         return []
 
 
+def _generate_with_retry(*, wanted: int, already_generated: list[str], **kwargs) -> list[GeneratedQuestion]:
+    """Ask for `wanted` questions; if short, ask once more for the missing amount. May still return fewer."""
+    batch: list[GeneratedQuestion] = []
+    for _attempt in range(2):
+        batch += _generate_batch(count=wanted - len(batch), already_generated=already_generated + [q.question_text for q in batch], **kwargs)
+        if len(batch) >= wanted:
+            break
+    return batch[:wanted]
+
+
+def _normalize(text: str) -> str:
+    kept = (" " if ch.isspace() else ch for ch in text if ch.isspace() or unicodedata.category(ch)[0] not in "PS")
+    return " ".join("".join(kept).casefold().split())
+
+
+def _drop_duplicates(questions: list[GeneratedQuestion], existing: list[GeneratedQuestion] | None = None) -> list[GeneratedQuestion]:
+    """Keep the first of any questions whose normalized text is equal or contained in another's."""
+    seen = [_normalize(q.question_text) for q in existing or []]
+    kept: list[GeneratedQuestion] = []
+    for question in questions:
+        norm = _normalize(question.question_text)
+        if norm and any(norm == other or norm in other or other in norm for other in seen if other):
+            continue
+        seen.append(norm)
+        kept.append(question)
+    return kept
+
+
+def _split_sizes(count: int, batch_size: int) -> list[int]:
+    batches = -(-count // batch_size)
+    base, extra = divmod(count, batches)
+    return [base + (1 if i < extra else 0) for i in range(batches)]
+
+
 def generate_questions(*, title: str, chapter: str | None, language: str, source_text: str, count: int) -> list[GeneratedQuestion]:
     settings = get_settings()
     if not settings.quiz_ai_api_key:
         raise QuizGenerationError("AI quiz generation is not configured. Set QUIZ_AI_API_KEY on the backend.")
 
-    batch_size = max(1, settings.quiz_ai_batch_size)
-    questions: list[GeneratedQuestion] = []
-    while len(questions) < count:
-        wanted = min(batch_size, count - len(questions))
-        batch: list[GeneratedQuestion] = []
-        for _attempt in range(2):  # first try plus one retry for whatever is missing
-            batch += _generate_batch(
-                title=title,
-                chapter=chapter,
-                language=language,
-                source_text=source_text,
-                count=wanted - len(batch),
-                already_generated=[q.question_text for q in questions + batch],
+    common = {"title": title, "chapter": chapter, "language": language, "source_text": source_text}
+    sizes = _split_sizes(count, max(1, settings.quiz_ai_batch_size))
+    total = len(sizes)
+
+    def run(index: int) -> list[GeneratedQuestion]:
+        focus = None
+        if total > 1:
+            focus = (
+                f"This is batch {index + 1} of {total}; focus mainly on part {index + 1} of the source text "
+                f"(split into {total} roughly equal parts), while staying faithful to the whole source."
             )
-            if len(batch) >= wanted:
-                break
-        if len(batch) < wanted:
-            raise QuizGenerationError(
-                f"The AI could only produce {len(questions) + len(batch)} of {count} valid questions. Please try again."
-            )
-        questions += batch[:wanted]
-    return questions
+        return _generate_with_retry(wanted=sizes[index], already_generated=[], focus=focus, **common)
+
+    if total == 1:
+        results = [run(0)]
+    else:
+        with ThreadPoolExecutor(max_workers=min(_MAX_PARALLEL_BATCHES, total)) as pool:
+            results = list(pool.map(run, range(total)))
+
+    questions = _drop_duplicates([q for batch in results for q in batch])
+    if len(questions) < count:
+        logger.info("AI quiz needs a top-up call: have %s of %s", len(questions), count)
+        missing = count - len(questions)
+        extra = _generate_with_retry(wanted=missing, already_generated=[q.question_text for q in questions], **common)
+        questions += _drop_duplicates(extra, existing=questions)
+    if len(questions) < count:
+        raise QuizGenerationError(f"The AI could only produce {len(questions)} of {count} valid questions. Please try again.")
+    return questions[:count]
 
 
 def fallback_title(source_text: str) -> str:

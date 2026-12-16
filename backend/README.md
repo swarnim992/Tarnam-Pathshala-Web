@@ -58,13 +58,14 @@ Question generation uses any OpenAI-compatible Chat Completions API; Google Gemi
 ```dotenv
 QUIZ_AI_API_KEY=your_gemini_api_key
 QUIZ_AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-QUIZ_AI_MODEL=gemini-2.5-flash
+QUIZ_AI_MODEL=gemini-3.5-flash
 QUIZ_AI_REASONING_EFFORT=low   # limits thinking tokens
 QUIZ_AI_MAX_TOKENS=8192
-QUIZ_AI_BATCH_SIZE=5
+QUIZ_AI_BATCH_SIZE=10
+QUIZ_AI_TIMEOUT_SECONDS=120
 ```
 
-Requests are split into batches of `QUIZ_AI_BATCH_SIZE` questions (10 questions = two calls of 5), each told which questions already exist so it does not repeat them. A short or unparseable batch is retried once; a rate-limit (HTTP 429) response is retried once after the provider's `retry-after`. Alternative (free Groq tier has low token limits): `QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1`, `QUIZ_AI_MODEL=qwen/qwen3.8-27b`, and leave `QUIZ_AI_REASONING_EFFORT` empty. The API key is required. Never put it in frontend environment variables or commit `.env`.
+`gemini-2.5-flash` is not available to newly created keys (the API returns 404), so use `gemini-3.5-flash`. Requests larger than `QUIZ_AI_BATCH_SIZE` are split into batches that run in parallel (up to 4 at once, 20 questions = two calls of 10); each batch is told which part of the source to focus on. Near-duplicate questions across batches are dropped and any shortfall is filled by one extra top-up call that is told which questions already exist. A short or unparseable batch is retried once; a rate-limit (429) or transient server error (500/502/503/504) is retried once, after the provider's `retry-after` or 3 seconds. Alternative (free Groq tier has low token limits): `QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1`, `QUIZ_AI_MODEL=qwen/qwen3.8-27b`, and leave `QUIZ_AI_REASONING_EFFORT` empty. The API key is required. Never put it in frontend environment variables or commit `.env`.
 
 Textbook photo transcription uses an OpenAI-compatible vision endpoint. You may set `OCR_AI_API_KEY`, `OCR_AI_BASE_URL`, and `OCR_AI_MODEL` separately. If these are omitted, the quiz AI key, base URL and model are reused (Gemini reads images, so no separate OCR settings are needed). Use a vision-capable model for OCR; photo contents are sent to that provider only after the teacher selects **Extract selected text**. Images are cropped in the browser and are not stored by this application.
 
