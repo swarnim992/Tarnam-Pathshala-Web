@@ -38,7 +38,7 @@ Implemented public API routes are registered in `backend/app/api/v1/routes/publi
 - The Next.js server stores the Supabase session in server-managed cookies.
 - FastAPI verifies the Supabase JWT and checks the active profile and current role in `public.users` on protected requests.
 - `GET /api/v1/auth/me` returns the current teacher/admin profile.
-- Super admins land on `/admin/classrooms`; teachers land on `/teacher`.
+- Super admins land on `/admin`; teachers land on `/teacher`.
 - Admins can create teacher accounts with an initial password and reset teacher passwords from the classroom administration panel. Teachers and admins can change their own passwords at `/teacher/settings`.
 - Super admins can also use the teacher workspace, create quizzes, and be assigned to classrooms as teaching accounts.
 - Admin teacher provisioning requires backend-only `SUPABASE_SERVICE_ROLE_KEY`; the key is never sent to the frontend.
@@ -69,9 +69,18 @@ Implemented quiz routes:
 
 Teacher question responses include answer keys for authoring. No student quiz-question endpoint exists yet; student-facing question responses must omit correctness until result release.
 
+### Teacher experience (Phase 3)
+
+- `/teacher`: greeting, big "नई प्रश्नोत्तरी" button, sections आज (live: participants, Share with WhatsApp link + copy, End), निर्धारित (Start now), पिछली (View results) and drafts. Every row has Copy and Delete (inline "Sure? Yes/No", no browser dialogs); drafts have Edit. The nav is Home, Settings and Admin (super admins only), as a top bar that works on phones.
+- Three-step create flow: `/teacher/quizzes/new` (class chips, paste text or photo OCR, 1-20 question stepper; creates the draft, saves the text as an automatically labelled source and generates synchronously with a loading state) -> `/teacher/quizzes/{id}/review` (keep/edit/delete, generate one more, add own) -> `/teacher/quizzes/{id}/publish` (AI-suggested title, class, now or picked time in IST, duration 10/15/30 min, whole day = until 23:59 IST, or end manually; then a share screen with copy and WhatsApp).
+- `/teacher/quizzes/{id}` shows a published quiz's status, participant count, leaderboard and End / Start now / Copy.
+- New API: `POST /api/v1/quizzes/{id}/duplicate` (owner or super admin; copies metadata, sources, questions and options into a new draft without timing), `POST /api/v1/quizzes/{id}/suggest-title` (AI title with a first-words fallback), `GET /api/v1/quizzes?scope=mine|all` (`all` is super admin only), and `participant_count`, `owner_id`, `owner_name` on quiz responses.
+- Admin API additions: `GET /api/v1/admin/teachers` and `PATCH /api/v1/admin/users/{id}` (`status` active/inactive). Deactivation is enforced by the API (inactive users are rejected on every request); it does not ban the Supabase Auth account.
+- Phase 3/4 added no migration; the head is still `0010_class_tags_timing`.
+
 ### Classes (tags) and teacher assignment
 
-- `/admin/classrooms` lets super admins create, edit, archive and search classes, and assign/revoke teachers.
+- `/admin` (one page, three tabs: Teachers, Classes, All quizzes; Hindi-first) lets super admins add teachers, reset passwords, deactivate/reactivate accounts (the last active super admin cannot be deactivated), add/rename/archive classes (with quick-add buttons for बाल वर्ग, युवा वर्ग, प्रौढ़ वर्ग, साप्ताहिक when empty), assign/revoke teachers, and end/delete any quiz.
 - Teachers can list their active assigned classes through `GET /api/v1/teacher/classrooms`; the quiz forms use this (or all active classes for a super admin) to populate the class select.
 - Roster enrollment, claim codes and membership endpoints were removed in migration `0010`.
 
@@ -101,12 +110,12 @@ Implemented classroom routes are under `/api/v1/admin/classrooms` and `/api/v1/t
 
 - PDF upload, private object storage, and background processing. Textbook photo OCR is implemented synchronously; PDF ingestion remains unimplemented.
 - Background AI job queue/worker, multi-stage generation/evaluation workflow, and explicit approve/reject review states. Current AI generation is synchronous; teachers review/edit ordinary unpublished draft questions.
-- Quiz duplication, archive/delete lifecycle, and post-publication draft/version creation.
+- Post-publication editing (published quizzes are immutable; teachers copy them into a new draft instead) and a hard-delete lifecycle (delete is a soft delete).
 - Quiz rooms, passwords, realtime notifications, and per-attempt timers/resumable answer autosave.
 - Student private history/dashboard and teacher/admin quiz, classroom, participation analytics/exports.
 - Student profile rename, phone-change, and device/session management beyond current logout.
 - Per-class analytics and exports.
-- Visual redesign, logo asset (`frontend/public/logo.png` is a placeholder slot) and full Hindi/English coverage (strings module is in `frontend/src/lib/i18n`; only the home header/filters and the join form use it so far).
+- Logo asset (`frontend/public/logo.png` is a placeholder slot) and full Hindi/English coverage (strings module is in `frontend/src/lib/i18n`).
 
 ## Local startup
 
@@ -129,4 +138,4 @@ The public quiz library is at `/`; teacher/admin sign-in is at `/login`; super-a
 ## Validation snapshot
 
 - VS Code/editor diagnostics on the changed application files reported no errors at the time of the last implementation pass.
-- Automated tests and production builds have not been run for this snapshot.
+- Backend `pytest` (33 tests), frontend `npm run lint` and `npm run build` pass. Teacher/admin screens could not be exercised with a real Supabase session in the build environment.
