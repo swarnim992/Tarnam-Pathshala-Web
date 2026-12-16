@@ -1,29 +1,20 @@
 import { Suspense } from "react";
-import { io } from "next/cache";
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { connection } from "next/server";
+import { requireStaff } from "@/lib/staff";
+import { getLang } from "@/lib/i18n";
+import { ts } from "@/lib/i18n/staff";
 import { PasswordForm } from "./password-form";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
 
 async function SettingsContent() {
-  await io();
-  let supabase;
-  try {
-    supabase = await createSupabaseServerClient();
-  } catch {
-    redirect("/login?setup=1");
-  }
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const name = String(user.user_metadata?.full_name ?? user.email ?? "Your account");
-
+  await connection();
+  const [staff, lang] = await Promise.all([requireStaff(), getLang()]);
   return <>
-    <section className="section-heading"><div><div className="section-kicker">ACCOUNT SETTINGS</div><h2>Change your password</h2></div></section>
-    <p className="form-intro">Signed in as {name}. Choose a password with at least 8 characters.</p>
-    <PasswordForm />
+    <div><h1 className="text-[1.75rem]">{ts(lang, "settings")}</h1><p className="muted mt-1">{staff.name}</p></div>
+    <PasswordForm lang={lang} />
   </>;
 }
 
 export default function TeacherSettingsPage() {
-  return <Suspense fallback={<TeacherContentLoading label="account settings" />}><SettingsContent /></Suspense>;
+  return <Suspense fallback={<TeacherContentLoading label="settings" />}><SettingsContent /></Suspense>;
 }

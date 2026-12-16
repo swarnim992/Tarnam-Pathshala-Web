@@ -320,3 +320,22 @@ body { font-size: 1.125rem; line-height: 1.45; }
 .ans { display: flex; gap: .5rem; align-items: flex-start; font-size: 1.125rem; line-height: 1.35; }
 .ex { background: #FFF1D6; border: 1px solid #C9962B; border-radius: .75rem; padding: .75rem; font-size: 1.125rem; line-height: 1.4; }
 .err { background: #FDECEA; border: 2px solid #B3261E; color: #8A1B14; border-radius: .75rem; padding: .75rem; font-weight: 600; }
+
+/* ---- Teacher and admin screens (same design system) ---- */
+.btn-sm { width: auto; min-width: 0; min-height: 3.5rem; padding: 0 1rem; font-size: 1.0625rem; }
+.btn-danger { background: #fff; border-color: #B3261E; color: #B3261E !important; }
+.btn-danger-solid { background: #B3261E; border-color: #B3261E; color: #fff !important; }
+.field-area { width: 100%; min-height: 12rem; font: 500 1.1875rem/1.5 var(--font-body), "Mukta", sans-serif; border: 2px solid #7A1F1F; border-radius: .75rem; padding: .75rem .9rem; background: #fff; color: #2B1D14; resize: vertical; }
+.field-sm { min-height: 3.5rem; font-size: 1.125rem; }
+.stepper { display: flex; align-items: center; gap: .75rem; }
+.stepper .num { min-width: 3rem; text-align: center; font-size: 1.75rem; font-weight: 700; color: #7A1F1F; }
+.stepper button { width: 3.5rem; height: 3.5rem; border-radius: 50%; border: 2px solid #7A1F1F; background: #fff; color: #7A1F1F; font-size: 1.75rem; font-weight: 700; }
+.step-label { display: inline-block; background: #FBE9D0; border: 1px solid #C9962B; color: #7A1F1F; border-radius: 1rem; padding: .1rem .8rem; font-weight: 700; }
+.opt-row { display: flex; align-items: flex-start; gap: .6rem; padding: .4rem .2rem; font-size: 1.125rem; line-height: 1.35; }
+.opt-row.correct { font-weight: 700; color: #1d5a37; }
+.tabs { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; }
+.row-col { display: flex; flex-direction: column; gap: .5rem; background: #fff; border: 1px solid #C9962B; border-radius: .75rem; padding: .75rem .9rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.pw select.field { appearance: auto; }
+.spin { display: inline-block; width: 1.5rem; height: 1.5rem; border: 3px solid #EAD9B8; border-top-color: #7A1F1F; border-radius: 50%; animation: loading-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

@@ -1,52 +1,73 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { io } from "next/cache";
-import { Dashboard } from "@/app/dashboard-client";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import Link from "next/link";
+import { connection } from "next/server";
+import { SBi } from "@/components/sbi";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
+import { QuizActionButton, ShareToggle } from "@/app/teacher/quiz-controls";
+import { requireStaff, staffFetch, type StaffQuiz } from "@/lib/staff";
+import { formatClock, formatDayTime } from "@/lib/format";
+import { getLang, type Lang } from "@/lib/i18n";
+import { ts } from "@/lib/i18n/staff";
 
-type DraftQuiz = { id: string; title: string; description: string | null; language: string; chapter: string | null; status: string; updated_at: string };
-
-async function TeacherHomeContent() {
-  await io();
-  let supabase;
-  try {
-    supabase = await createSupabaseServerClient();
-  } catch {
-    redirect("/login?setup=1");
-  }
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data: { session } } = await supabase.auth.getSession();
-  const teacherName = String(user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "Teacher");
-  const apiBase = process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
-  let drafts: DraftQuiz[] = [];
-  let apiMessage = "";
-  let isAdmin = false;
-  try {
-    const headers = { Authorization: `Bearer ${session?.access_token}` };
-    const [response, profileResponse] = await Promise.all([
-      fetch(`${apiBase}/quizzes`, { headers, cache: "no-store" }),
-      fetch(`${apiBase}/auth/me`, { headers, cache: "no-store" }),
-    ]);
-    if (profileResponse.ok) {
-      const profile = await profileResponse.json() as { data?: { role?: string } };
-      isAdmin = profile.data?.role === "super_admin";
-    }
-    if (response.ok) { const payload = await response.json() as { data: DraftQuiz[] }; drafts = payload.data; }
-    else if (response.status === 401 || response.status === 403) {
-      const payload = await response.json() as { detail?: string };
-      apiMessage = payload.detail ?? "Your account could not be authenticated by the Pathshala API.";
-    }
-    else apiMessage = "Drafts could not be loaded from the API.";
-  } catch {
-    apiMessage = "The API is not connected. Start FastAPI and configure its database to load saved drafts.";
-  }
-  return <Dashboard drafts={drafts} teacherName={teacherName} apiMessage={apiMessage} isAdmin={isAdmin} />;
+function classLabel(quiz: StaffQuiz, lang: Lang) {
+  return quiz.classroom_name ?? ts(lang, "public");
 }
 
+function Meta({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
+  const parts = [classLabel(quiz, lang)];
+  if (quiz.state === "upcoming" && quiz.starts_at) parts.push(formatDayTime(quiz.starts_at, now, lang));
+  if (quiz.state === "active") parts.push(quiz.ends_at ? (lang === "hi" ? `${formatClock(quiz.ends_at, lang)} ${ts(lang, "until")}` : `${ts(lang, "until")} ${formatClock(quiz.ends_at, lang)}`) : ts(lang, "openTillEnd"));
+  if (quiz.state === "past" && quiz.ends_at) parts.push(formatDayTime(quiz.ends_at, now, lang));
+  if (quiz.state === "past" || quiz.state === "active") parts.push(`${quiz.participant_count} ${ts(lang, "participated")}`);
+  return <span className="muted block">{parts.join(" · ")}</span>;
+}
 
+function Row({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
+  const draft = quiz.state === "draft";
+  return <article className="row-col">
+    <Link href={draft ? `/teacher/quizzes/${quiz.id}/review` : `/teacher/quizzes/${quiz.id}`} className="block text-lg font-bold leading-snug">{quiz.title}</Link>
+    <Meta quiz={quiz} lang={lang} now={now} />
+    <div className="actions">
+      {quiz.state === "active" && <ShareToggle lang={lang} quizId={quiz.id} title={quiz.title} />}
+      {quiz.state === "active" && <QuizActionButton lang={lang} quizId={quiz.id} kind="end" label={ts(lang, "end")} confirmKey="confirmEnd" variant="danger" />}
+      {quiz.state === "upcoming" && <QuizActionButton lang={lang} quizId={quiz.id} kind="start" label={ts(lang, "startNow")} confirmKey="confirmStart" variant="primary" />}
+      {draft && <Link href={`/teacher/quizzes/${quiz.id}/review`} className="btn btn-sm">{ts(lang, "edit")}</Link>}
+      {!draft && <Link href={`/teacher/quizzes/${quiz.id}`} className="btn btn-sm btn-outline">{ts(lang, "results")}</Link>}
+      <QuizActionButton lang={lang} quizId={quiz.id} kind="copy" label={ts(lang, "copy")} />
+      <QuizActionButton lang={lang} quizId={quiz.id} kind="delete" label={ts(lang, "del")} confirmKey="confirmDelete" variant="danger" />
+    </div>
+  </article>;
+}
 
-export default function TeacherHome() {
-  return <Suspense fallback={<TeacherContentLoading label="your workspace" />}><TeacherHomeContent /></Suspense>;
+function Section({ k, lang, quizzes, now }: { k: "today" | "scheduled" | "past" | "drafts"; lang: Lang; quizzes: StaffQuiz[]; now: Date }) {
+  if (quizzes.length === 0) return null;
+  return <section className="flex flex-col gap-2.5" aria-label={ts(lang, k)}>
+    <h2 className="sh"><SBi lang={lang} k={k} /></h2>
+    {quizzes.map((quiz) => <Row key={quiz.id} quiz={quiz} lang={lang} now={now} />)}
+  </section>;
+}
+
+async function TeacherHomeContent({ searchParams }: { searchParams: Promise<{ error?: string; access?: string }> }) {
+  await connection();
+  const [staff, lang, params] = await Promise.all([requireStaff(), getLang(), searchParams]);
+  const result = await staffFetch<{ data: StaffQuiz[] }>(staff.token, "/quizzes?page_size=100");
+  const quizzes = result.ok ? result.data.data : [];
+  const now = new Date();
+  const by = (state: string) => quizzes.filter((quiz) => quiz.state === state);
+  const first = staff.name.split(" ")[0] ?? staff.name;
+  return <>
+    <div><h1 className="text-[2rem] leading-tight">{ts(lang, "greeting")}, {first} जी</h1></div>
+    <div className="mand" aria-hidden="true" />
+    <Link href="/teacher/quizzes/new" className="btn"><span><SBi lang={lang} k="newQuiz" /></span></Link>
+    {(params.error || params.access === "denied" || !result.ok) && <p className="err" role="alert">{!result.ok && result.status === 0 ? ts(lang, "apiDown") : ts(lang, "actionFailed")}</p>}
+    <Section k="today" lang={lang} quizzes={by("active")} now={now} />
+    {by("active").length === 0 && result.ok && <div className="card"><p className="font-semibold"><SBi lang={lang} k="nothingToday" /></p></div>}
+    <Section k="scheduled" lang={lang} quizzes={by("upcoming")} now={now} />
+    <Section k="past" lang={lang} quizzes={by("past")} now={now} />
+    <Section k="drafts" lang={lang} quizzes={by("draft")} now={now} />
+  </>;
+}
+
+export default function TeacherHome(props: { searchParams: Promise<{ error?: string; access?: string }> }) {
+  return <Suspense fallback={<TeacherContentLoading label="your workspace" />}><TeacherHomeContent {...props} /></Suspense>;
 }
