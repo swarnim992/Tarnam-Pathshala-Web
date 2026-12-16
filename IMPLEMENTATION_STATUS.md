@@ -4,7 +4,9 @@ This file records what is implemented in the repository today. The product and a
 
 ## Current public participation flow
 
-- The public quiz library is `/`; it lists active, upcoming, and past quizzes, supports title search/status filtering, and paginates results (12 per page).
+- The public home is `/`: a Hindi-first, large-type page (ivory/saffron/maroon design, Jain-flag strip, A+ text-size toggle, हिंदी/English switch) with today's active quiz cards, class chips (`?classroom_id=`), Upcoming and Past sections and a "show older" link (`?older=1`). There is no search box.
+- Participant flow: join page ("क्या आप <name> जी हैं?" / "कोई और?" or name + 10-digit Indian mobile with Hindi validation errors) -> `/quizzes/{id}/take` (one question per screen, progress bar, Back/Next, countdown to `ends_at` with aria-live warnings, review and confirm steps; answers kept in `sessionStorage` and sent in one request) -> result page (score, rank, answer review with explanations once released, otherwise the close time, WhatsApp share link, "someone else", top-10 leaderboard). Past quiz pages list questions with correct answers and explanations.
+- `/leaderboard` is the monthly class leaderboard (class chips, month navigation). All participant strings live in `frontend/src/lib/i18n`.
 - Published quizzes are public; there are no room codes, passwords, or hidden quiz listings.
 - Participants start with a name and mobile number. There is no login, OTP or roster: profiles and sessions are unverified, duplicate mobile numbers are allowed and the number is never shown publicly.
 - A random opaque session token is held in an HttpOnly cookie. The API stores its hash in `participant_sessions`.
@@ -18,13 +20,14 @@ Implemented public API routes are registered in `backend/app/api/v1/routes/publi
 
 - `GET /api/v1/public/quizzes` (`status`, `search`, `classroom_id` = a class id or `public`, `page`, `page_size`)
 - `GET /api/v1/public/classrooms` (active classes for filter chips)
+- `GET /api/v1/public/leaderboard/monthly` (`classroom_id` = id or `public`, `month` = `YYYY-MM` in Asia/Kolkata; sums scores per participant over past quizzes opened in that month, names only, top 50)
 - `GET /api/v1/public/quizzes/{quiz_id}`
 - `GET /api/v1/public/quizzes/{quiz_id}/questions` (active quiz and participant session required)
 - `GET /api/v1/public/quizzes/{quiz_id}/leaderboard`
 - `GET /api/v1/public/quizzes/{quiz_id}/my-attempt`
 - `POST /api/v1/students/guest-session`
 - `POST /api/v1/public/quizzes/{quiz_id}/attempts`
-- `GET /api/v1/public/attempts/{attempt_id}` (own session only)
+- `GET /api/v1/public/attempts/{attempt_id}` (own session only; attempt responses include `rank` on the quiz leaderboard)
 - `POST /api/v1/quizzes/{quiz_id}/end` and `POST /api/v1/quizzes/{quiz_id}/start` (quiz owner or super-admin)
 
 ## Implemented
