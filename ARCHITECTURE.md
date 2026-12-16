@@ -4,8 +4,10 @@ This document describes the intended system architecture, including modules that
 
 ## Current MVP decisions
 
+- Installable PWA (`app/manifest.ts`, icons in `frontend/public/icons/`); no offline service worker.
+- Quizzes are scheduled by timestamps (`starts_at`, `duration_minutes`); status is computed on read, with no background job.
 - The home page is a public quiz library. All published quizzes are discoverable; active, upcoming, and past filters, search, and pagination are supported.
-- Only teachers and admins sign in. Participants enter a name and mobile number, with no OTP in the current MVP (`STUDENT_OTP_ENABLED=false`). Phone values are unverified and may repeat.
+- Only teachers and admins sign in. Participants enter a name and mobile number. There is no OTP or roster. Phone values are unverified and may repeat.
 - The API issues an opaque HttpOnly participant session, scores submissions server-side, and enforces one attempt per participant profile per quiz. Switching profiles is allowed, so this is not an identity-proofing control.
 - Public leaderboards show full names and scores, never mobile numbers. No quiz codes, passwords, or hidden listings are used.
 - The room-oriented architecture below remains a future expansion; the current public quiz attempt model is documented in [DATABASE.md](./DATABASE.md) and [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
@@ -130,26 +132,15 @@ database. Never rely only on role claims that may be stale.
 
 ### Public participants (current MVP)
 
-Participants do not have a login page. They enter a name and mobile number to create an unverified participant profile; OTP is off by default. Duplicate mobile numbers are accepted. The Next.js server stores an opaque API session in an HttpOnly cookie, while PostgreSQL stores only its SHA-256 hash in `participant_sessions`. Browser localStorage never contains the session secret. A participant profile can submit once per quiz; switching profiles is allowed and can bypass this identity-level limit. Public results and leaderboards must never expose mobile numbers.
+Participants do not have a login page. They enter a name and mobile number to create an unverified participant profile; there is no OTP. Duplicate mobile numbers are accepted. The Next.js server stores an opaque API session in an HttpOnly cookie, while PostgreSQL stores only its SHA-256 hash in `participant_sessions`. Browser localStorage never contains the session secret. A participant profile can submit once per quiz; switching profiles is allowed and can bypass this identity-level limit. Public results and leaderboards must never expose mobile numbers.
 
-### Verified student identity (future)
+### Verified student identity (not planned)
 
-If OTP is re-enabled, verify number ownership before linking/reopening an identity. Do not let a typed mobile number retrieve another person's private history. Student OTP endpoints are feature-flagged by `STUDENT_OTP_ENABLED` and disabled by default.
+No OTP or verified identity exists. A typed mobile number must never retrieve another person's private history.
 
-## 6. Classroom architecture
+## 6. Classes (tags)
 
-Classrooms are configurable cohorts/levels created and managed by super admins. Do not hardcode Level 1/Level 2 names. Use many-to-many assignment tables because a teacher may teach multiple classrooms and a student may belong to multiple classrooms.
-
-- `classrooms`: name, description, status, display order and optional academic/session label.
-- `classroom_teachers`: teacher-to-classroom assignment.
-- `classroom_memberships`: student-to-classroom membership with active dates/status and who assigned it.
-- A quiz may target one or more classrooms through `quiz_classrooms`.
-- Each room has zero or one `classroom_id`; this is the context for that room.
-- Each attempt snapshots the room's classroom ID as `classroom_id_at_attempt` so moving a student later does not rewrite historical reporting.
-
-Students never select a classroom in the join flow. The room link determines its classroom context. A student may join a classroom-targeted room even if not enrolled, unless the room is explicitly restricted. Such participation is recorded as an attempt in that room's classroom context but does not create membership. Reports must distinguish enrolled roster count from distinct non-enrolled/enrolled participants and total attempts.
-
-A reusable quiz can be used across multiple classrooms by creating separate rooms for each classroom. General rooms may have no classroom context.
+Classes (for example बाल वर्ग, युवा वर्ग) are admin-managed labels. A quiz has zero or one `classroom_id`; no tag means public ("सभी के लिए"). Teachers may use classes they are assigned to (`classroom_teachers`). There are no rosters, memberships or enrollment (removed in migration `0010`), and participants never choose a class: they simply open a quiz. The monthly leaderboard can be filtered by class tag.
 
 ## 7. Authorization model
 

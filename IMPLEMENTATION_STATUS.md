@@ -30,6 +30,16 @@ Implemented public API routes are registered in `backend/app/api/v1/routes/publi
 - `GET /api/v1/public/attempts/{attempt_id}` (own session only; attempt responses include `rank` on the quiz leaderboard)
 - `POST /api/v1/quizzes/{quiz_id}/end` and `POST /api/v1/quizzes/{quiz_id}/start` (quiz owner or super-admin)
 
+## Phase 5 (launch polish)
+
+- Installable PWA: `frontend/src/app/manifest.ts` (name, ivory background, maroon theme, standalone, lang `hi`), generated placeholder icons in `frontend/public/icons/`, theme-color and apple-touch-icon metadata. No service worker (no offline mode).
+- `/login` restyled in the design system and bilingual ("अध्यापक लॉगिन / Teacher login"); about 37 KB of unused old dashboard CSS removed from `globals.css`.
+- Help pages: `/help` (participants) and `/teacher/help` (teachers), content in `frontend/src/lib/i18n/help.ts`, linked from the footer and the teacher nav.
+- Home: "Show more upcoming" link when more than 5 upcoming quizzes (`?more=1`).
+- `NEXT_PUBLIC_SITE_URL` (optional) is used for share links when set, otherwise the request origin.
+- Not done: the participant's own score on Past rows on the home page. It needs a new "my attempts" API endpoint (no existing call returns it), so it was skipped.
+- No migration; the head is still `0010_class_tags_timing`.
+
 ## Implemented
 
 ### Teacher and administrator access
@@ -115,7 +125,7 @@ Implemented classroom routes are under `/api/v1/admin/classrooms` and `/api/v1/t
 - Student private history/dashboard and teacher/admin quiz, classroom, participation analytics/exports.
 - Student profile rename, phone-change, and device/session management beyond current logout.
 - Per-class analytics and exports.
-- Logo asset (`frontend/public/logo.png` is a placeholder slot) and full Hindi/English coverage (strings module is in `frontend/src/lib/i18n`).
+- The real logo (`frontend/public/logo.png` and the PWA icons in `frontend/public/icons/` are placeholders). A "my attempts" API for showing own scores on the home page.
 
 ## Local startup
 
@@ -138,4 +148,4 @@ The public quiz library is at `/`; teacher/admin sign-in is at `/login`; super-a
 ## Validation snapshot
 
 - VS Code/editor diagnostics on the changed application files reported no errors at the time of the last implementation pass.
-- Backend `pytest` (33 tests), frontend `npm run lint` and `npm run build` pass. Teacher/admin screens could not be exercised with a real Supabase session in the build environment.
+- Backend `pytest` (see the latest run in the release notes), frontend `npm run lint` and `npm run build` pass. Teacher/admin screens could not be exercised with a real Supabase session in the build environment.

@@ -1,7 +1,8 @@
 # Production deployment
 
 Production deployment is intentionally performed only by
-`.github/workflows/deploy-main.yml`, which runs on pushes to `main`.
+`.github/workflows/deploy-main.yml`. It is currently triggered manually
+(`workflow_dispatch`); the push-to-`main` trigger is disabled until enabled again.
 Pull requests and other branches do not deploy.
 
 ## One-time provider setup
@@ -36,7 +37,8 @@ small enough for the Supabase connection limits.
 1. Create a Vercel project for the `frontend` directory.
 2. Set its production environment variables:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
-   `BACKEND_API_URL` pointing to the Cloud Run URL plus `/api/v1`.
+   `BACKEND_API_URL` pointing to the Cloud Run URL plus `/api/v1`, and optionally
+   `NEXT_PUBLIC_SITE_URL` (the public site address, used in share links).
 3. Create a Vercel token and record the team/project IDs.
 
 Set these additional GitHub repository secrets:
@@ -54,3 +56,11 @@ main-only workflow. The workflow above is the single production deployment path.
 Run `alembic upgrade head` against the production Supabase database before the
 first release, and repeat it as a controlled release step when migrations change.
 The application container does not run migrations automatically on startup.
+
+## Release checklist
+
+1. Run `alembic upgrade head` against the production database (from `backend/` with production `DATABASE_URL`). Back up first if possible. The container does not migrate on start.
+2. Set or confirm environment variables: backend (`DATABASE_URL`, Supabase keys, `CORS_ORIGINS` including the site URL, AI/OCR keys) and frontend (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `BACKEND_API_URL`, optional `NEXT_PUBLIC_SITE_URL`).
+3. Deploy the backend first, then the frontend (run the workflow with `workflow_dispatch`).
+4. Check `/api/v1/health`, then open the site, `/manifest.webmanifest`, `/help` and `/login`.
+5. Optionally replace `frontend/public/logo.png` and the icons in `frontend/public/icons/` with the real artwork before the frontend deploy.

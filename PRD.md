@@ -1,5 +1,8 @@
 # Product Requirements Document (PRD)
 
+> **Current product (launch).** A Hindi-first, large-type PWA for the daily classes of "तारणम् पाठशाला, शिरपुर". Participants open a link or the home page, give a name and mobile number, answer one question per screen and see answers only after the quiz closes. Teachers create a quiz in three steps (text or a photo of a book page, review AI questions, timing and share on WhatsApp). Classes are optional tags on a quiz; there is no roster, enrollment, OTP or student login. Help pages: `/help` and `/teacher/help`.
+
+
 ## 1. Product vision
 
 Tarnam-Pathshala is a mobile-first Jainism learning platform with a public quiz experience and a protected staff workspace. Anyone can browse public quizzes, enter a name and mobile number, take an active quiz, and view public leaderboards. Teachers create source-grounded quizzes; administrators manage teachers and classrooms. Quiz rooms, timers, AI and analytics remain future extensions.
@@ -10,7 +13,7 @@ Tarnam-Pathshala is a mobile-first Jainism learning platform with a public quiz 
 -   Generate useful, source-grounded MCQs in Hindi or English.
 -   Require teacher review and approval before publishing AI-generated questions.
 -   Make the default home page a clean public quiz library with active, upcoming, and past filters, search, and pagination.
--   Let participants join with only a name and mobile number; student OTP is off for the current MVP.
+-   Let participants join with only a name and mobile number. There is no student login, OTP or roster.
 -   Show public leaderboards with full names and scores, never mobile numbers.
 -   Store student profiles, attempts, answers and results in PostgreSQL.
 -   Give students persistent history and progress views.
@@ -37,11 +40,10 @@ A platform-level role with access to:
 -   Global dashboard and platform metrics.
 -   Create, edit, archive and reactivate classrooms/levels (for example Level 1, Level 2 and Level 3).
 -   Assign one or more teachers to classrooms; assign a teacher to multiple classrooms.
--   Enroll, move, remove or deactivate student classroom memberships.
 -   Create, view, edit, deactivate and reactivate users.
 -   Promote an existing student profile to teacher and revoke teacher access.
 -   View and manage all teachers, students, quizzes, rooms, attempts and results.
--   View classroom rosters, enrolled counts, quiz participants and cross-classroom comparisons.
+-   View quiz participants and cross-class comparisons.
 -   Suspend accounts and revoke sessions.
 -   View audit logs and manage platform settings.
 
@@ -54,7 +56,7 @@ A teacher can:
 -   View only classrooms to which they are assigned.
 -   Create quizzes for one or more assigned classrooms, subject to permissions.
 -   Create a general quiz if the platform setting permits it.
--   View assigned classroom rosters and classroom analytics.
+-   View participants and leaderboards for their own quizzes.
 -   Filter results by classroom, quiz, room, student and date.
 -   Create, edit, duplicate, archive and manage their own quizzes and drafts.
 -   Paste textbook text or upload supported PDFs.
@@ -74,7 +76,7 @@ A participant can:
 
 -   Create or resume a profile using name and mobile number.
 -   Browse every published quiz; no quiz codes or private listings are used in the current MVP.
--   Enter their name and mobile number without creating a password or verifying OTP.
+-   Enter their name and mobile number without creating a password. There is no OTP.
 -   Submit one attempt per browser-held participant profile per quiz.
 -   View their result and the quiz's public leaderboard.
 -   Switch profiles on a shared device. A new profile may reuse a mobile number with a different name.
@@ -85,22 +87,7 @@ A student cannot view another student's private history or unreleased answer key
 
 Only teachers and administrators have a sign-in option. Public participants do not have accounts or a login page. A mobile number alone is not proof of ownership.
 
-Future OTP-enabled behaviour:
-
-1.  First-time profile claim uses name and mobile number, followed by mobile OTP verification.
-2.  No password or traditional account-registration form is required.
-3.  After successful verification, issue a cryptographically random opaque session token in a Secure, HttpOnly, SameSite cookie.
-4.  Store only a hash of the session token in the database.
-5.  Store a convenience profile hint (participant ID, display name and masked number) in browser storage. Never trust it for authorization.
-6.  Returning students with a valid cookie are recognized automatically.
-7.  Provide "Switch profile" and "Forget this profile on this device" actions.
-8.  Name edits do not change the student identity.
-9.  Mobile-number changes require verification of the new number and a secure change flow.
-10. Normalize mobile numbers to E.164; default the country selector to India (+91), but support other country codes if required.
-11. Enforce uniqueness for verified active mobile numbers.
-12. Do not expose full mobile numbers in public room listings, leaderboards or ordinary teacher exports.
-
-Current MVP behavior: OTP is feature-flagged off (`STUDENT_OTP_ENABLED=false`). Profiles are unverified and duplicate mobile numbers are allowed. No private history is revealed by phone number; only the active browser profile session can access its own attempt result. Because identity is unverified, switching to a new name/profile can create another attempt; the one-attempt rule is per profile, not a guarantee of one attempt per real person.
+Current behavior: there is no OTP. Profiles are unverified and duplicate mobile numbers are allowed. Mobile numbers are never shown publicly; only the active browser profile is recognised, through an HttpOnly session cookie.
 
 ## 6. Classroom management
 
@@ -109,6 +96,8 @@ Current MVP behavior: OTP is feature-flagged off (`STUDENT_OTP_ENABLED=false`). 
 A classroom is an admin-managed cohort/level such as Level 1, Level 2 or Level 3. Names are configurable and must not be hardcoded. A classroom has a name, optional description, optional academic/session label, display order and status (`active` or `archived`).
 
 ### 6.2 Admin actions
+
+Note: classes are tags only. Enrollment, rosters and memberships were removed (migration 0010); the lines below describing them are historical.
 
 -   Create, rename, edit, archive and reactivate classrooms.
 -   Assign multiple teachers to a classroom; a teacher may teach multiple classrooms.
@@ -122,7 +111,7 @@ A classroom is an admin-managed cohort/level such as Level 1, Level 2 or Level 3
 -   See only assigned classrooms.
 -   Create quizzes for assigned classrooms.
 -   Create a room for one selected classroom context.
--   See classroom rosters and classroom-scoped quiz analytics.
+-   See quiz participants and per-quiz leaderboards.
 -   Identify participants who attempted a classroom quiz without being enrolled.
 -   Request enrollment or flag a participant for admin follow-up if that workflow is enabled.
 
@@ -172,7 +161,7 @@ Anyone with a valid link may join unless the room is explicitly configured as re
 ### 7.4 Current public quiz participation
 
 1.  Participant browses the public quiz library, filters/searches and opens an active quiz.
-2.  On first participation in that browser profile, they enter only their name and mobile number; OTP is off.
+2.  On first participation in that browser profile, they enter only their name and mobile number.
 3.  The API issues an opaque participant session in an HttpOnly cookie; changing profile revokes the old session.
 4.  The participant submits one attempt per profile per quiz. A new profile can be created using the same mobile number, so this is not a verified-person limit.
 5.  The backend scores against the immutable quiz version and the result page links to the public full-name-only leaderboard.
@@ -243,7 +232,7 @@ Use accessible semantic HTML, adequate contrast, visible focus states and keyboa
 -   Use idempotency for submit operations.
 -   Provide automated backups and tested restore procedure.
 -   Use centralized error logging and basic performance monitoring.
--   Rate-limit OTP, joins, generation and submissions.
+-   Rate-limit joins, generation and submissions.
 -   Minimize personal data and define retention policy.
 
 ## 11. Acceptance criteria

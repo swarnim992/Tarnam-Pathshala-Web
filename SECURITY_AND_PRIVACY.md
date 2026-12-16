@@ -6,13 +6,9 @@ A student's name and mobile number identify a profile, but do not
 authenticate the person. A mobile number typed into a form can be
 impersonated.
 
-Current MVP choice: OTP is disabled by default (`STUDENT_OTP_ENABLED=false`). Participants enter name and mobile number without verification; duplicate mobile numbers are intentionally accepted. The server enforces one attempt per participant profile per quiz, but switching to a new profile can bypass that limit. Do not treat this as a verified identity or use it to protect high-stakes assessment results. Public leaderboards intentionally show full names and scores only; never show mobile numbers.
+Current choice: there is no OTP. Participants enter name and mobile number without verification; duplicate mobile numbers are intentionally accepted. The server enforces one attempt per participant profile per quiz, but switching to a new profile can bypass that limit. Do not treat this as a verified identity or use it to protect high-stakes assessment results. Public leaderboards intentionally show full names and scores only; never show mobile numbers.
 
-Recommended: - Admin roster claim code plus OTP verification when first
-claiming a mobile number. - Passwordless phone OTP for subsequent sign-in.
-- No username/password requirement. - Secure HttpOnly session cookie. -
-Server-side session revocation. - Optional profile switch on shared
-devices.
+Not implemented: OTP verification and roster claim codes. If verified identity is ever needed, add it deliberately; until then treat all participant identity as unverified.
 
 Do not let a person retrieve a profile's history by entering its mobile
 number alone.
@@ -29,8 +25,7 @@ number alone.
 -   Never expose phone number in public room lists or leaderboard.
 -   Do not write full number to application logs, analytics events or
     error reports.
--   Verify a new number before replacing an existing verified number.
--   Apply rate limits to OTP requests and verification attempts.
+-   Apply rate limits to joins and submissions.
 -   Do not reveal whether a phone number already has an account in
     unauthenticated responses.
 
@@ -40,7 +35,7 @@ Allowed in localStorage: - Non-sensitive profile hint such as
 participant UUID, display name, masked phone, last-used profile. - UI
 preferences.
 
-Not allowed in localStorage: - Session bearer token. - OTP. -
+Not allowed in localStorage: - Session bearer token. -
 Password. - Full private result payload. - Teacher/admin access token.
 
 Use Secure, HttpOnly, SameSite cookies for opaque student session token.
@@ -64,11 +59,11 @@ another profile is selected.
 - Students do not choose a classroom during quiz joining.
 - Room link determines the classroom context; this is not proof of classroom membership.
 - Joining a classroom-targeted quiz does not auto-enroll a student.
-- Teachers can view only assigned classroom rosters and analytics.
+- Teachers manage only their own quizzes (super admins see all).
 - Admins can manage all classrooms and assignments.
 - Classroom membership changes must be audited and must not rewrite historical attempt context.
 - Reports must distinguish enrolled headcount from quiz participants and attempt count.
-- Avoid exposing full rosters or phone numbers to students.
+- Never expose phone numbers to other participants; there are no rosters.
 
 ## 6. Role-based access control
 
