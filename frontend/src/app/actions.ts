@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { LANG_COOKIE, normalizeLang } from "@/lib/i18n";
+import { normalizeIndianMobile } from "@/lib/format";
 
 export type ActionState = { error?: string };
 export type TextExtractionState = { error?: string; text?: string };
@@ -526,8 +527,10 @@ export async function endQuiz(formData: FormData): Promise<void> {
 export async function createGuestSession(formData: FormData): Promise<void> {
   const quizId = String(formData.get("quiz_id") ?? "");
   const fullName = String(formData.get("full_name") ?? "").trim();
-  const mobileNumber = String(formData.get("mobile_number") ?? "").trim();
-  if (!quizId || !fullName || !mobileNumber) redirect("/");
+  if (!quizId) redirect("/");
+  if (!fullName) redirect(`/quizzes/${quizId}?error=name`);
+  const mobileNumber = normalizeIndianMobile(String(formData.get("mobile_number") ?? ""));
+  if (!mobileNumber) redirect(`/quizzes/${quizId}?error=mobile`);
   let response: Response;
   try {
     response = await fetch(`${getApiBase()}/students/guest-session`, {
@@ -537,9 +540,9 @@ export async function createGuestSession(formData: FormData): Promise<void> {
       cache: "no-store",
     });
   } catch {
-    redirect(`/quizzes/${quizId}?error=join`);
+    redirect(`/quizzes/${quizId}?error=api`);
   }
-  if (!response.ok) redirect(`/quizzes/${quizId}?error=join`);
+  if (!response.ok) redirect(`/quizzes/${quizId}?error=api`);
   const result = await response.json() as { session_token: string; data: { expires_at: string } };
   await revokeAndClearStudentSession();
   const cookieStore = await cookies();
@@ -553,35 +556,36 @@ export async function createGuestSession(formData: FormData): Promise<void> {
   redirect(`/quizzes/${quizId}/take`);
 }
 
+/** "Someone else?": log the participant session out; `to` is the page to return to. */
 export async function switchParticipant(formData: FormData): Promise<void> {
   const quizId = String(formData.get("quiz_id") ?? "");
   await revokeAndClearStudentSession();
   redirect(quizId ? `/quizzes/${quizId}` : "/");
 }
 
-export async function submitPublicQuizAttempt(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  if (!quizId) redirect("/");
-  const cookieStore = await cookies();
-  const token = cookieStore.get("student_session")?.value;
-  if (!token) redirect(`/quizzes/${quizId}`);
-  const answers = formData.getAll("question_id").map((questionId) => {
-    const id = String(questionId);
-    return { question_id: id, option_id: String(formData.get(`option_${id}`) ?? "") || null };
-  });
-  let response: Response;
+export type SubmitAnswersResult = { ok: true; attemptId: string } | { ok: false; reason: "closed" | "done" | "session" | "failed" };
+
+/** Submits all answers of a quiz attempt in one request. Called from the quiz runner. */
+export async function submitAnswers(quizId: string, answers: { question_id: string; option_id: string | null }[]): Promise<SubmitAnswersResult> {
+  const token = (await cookies()).get("student_session")?.value;
+  if (!token) return { ok: false, reason: "session" };
   try {
-    response = await fetch(`${getApiBase()}/public/quizzes/${quizId}/attempts`, {
+    const response = await fetch(`${getApiBase()}/public/quizzes/${encodeURIComponent(quizId)}/attempts`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ answers }),
       cache: "no-store",
     });
+    if (response.status === 401) return { ok: false, reason: "session" };
+    if (response.status === 409) {
+      const detail = String(((await response.json().catch(() => ({}))) as { detail?: string }).detail ?? "");
+      return { ok: false, reason: detail.includes("already attempted") ? "done" : "closed" };
+    }
+    if (!response.ok) return { ok: false, reason: "failed" };
+    const result = await response.json() as { id: string };
+    revalidatePath(`/quizzes/${quizId}`);
+    return { ok: true, attemptId: result.id };
   } catch {
-    redirect(`/quizzes/${quizId}/take?error=submit`);
+    return { ok: false, reason: "failed" };
   }
-  if (response.status === 409) redirect(`/quizzes/${quizId}/take?error=already-attempted`);
-  if (!response.ok) redirect(`/quizzes/${quizId}/take?error=submit`);
-  const result = await response.json() as { id: string };
-  redirect(`/quizzes/${quizId}/result/${result.id}`);
 }

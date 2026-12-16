@@ -1,30 +1,77 @@
 import { Suspense } from "react";
-import Link from "next/link";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { switchParticipant } from "@/app/actions";
 import { LoadingScreen } from "@/app/loading-screen";
+import { Bi } from "@/components/bi";
+import { BookIcon, ChatIcon, CheckIcon, CrossIcon, LockIcon } from "@/components/icons";
+import { HomeLink, ParticipantShell } from "@/components/participant-shell";
+import { apiGet, type AttemptResult, type BoardRow, type PublicQuiz } from "@/lib/api";
+import { formatDayTime } from "@/lib/format";
 import { getLang, t } from "@/lib/i18n";
+import { LeaderboardList } from "../../leaderboard-list";
 
-type ReviewQuestion = { id: string; question_text: string; explanation?: string | null; is_correct?: boolean | null; options: { id: string; key: string; text: string; is_correct?: boolean | null; selected: boolean }[] };
-type Result = { id: string; quiz_id: string; full_name: string; score: number; correct_count: number; question_count: number; submitted_at: string; answers_released?: boolean; review?: ReviewQuestion[] };
-const apiBase = process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
 type Props = { params: Promise<{ quizId: string; attemptId: string }> };
 
 export default function AttemptResultPage(props: Props) {
-  return <Suspense fallback={<LoadingScreen title="Finding your result" description="Getting your score and answer review ready." />}><Content {...props} /></Suspense>;
+  return <Suspense fallback={<LoadingScreen title="परिणाम तैयार हो रहा है…" description="कृपया प्रतीक्षा करें।" />}><Content {...props} /></Suspense>;
 }
 
 async function Content({ params }: Props) {
-  const [{ quizId, attemptId }, lang] = await Promise.all([params, getLang()]);
-  const token = (await cookies()).get("student_session")?.value;
+  const [{ quizId, attemptId }, lang, cookieStore, requestHeaders] = await Promise.all([params, getLang(), cookies(), headers()]);
+  const token = cookieStore.get("student_session")?.value;
   if (!token) redirect(`/quizzes/${quizId}`);
-  let result: Result | null = null;
-  try {
-    const response = await fetch(`${apiBase}/public/attempts/${attemptId}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-    if (response.status === 401 || response.status === 404) redirect(`/quizzes/${quizId}`);
-    if (response.ok) result = await response.json() as Result;
-  } catch (error) { if (error && typeof error === "object" && "digest" in error) throw error; }
-  if (!result || result.quiz_id !== quizId) return <main className="landing-page p-8 text-center"><h1>Result unavailable</h1><Link className="text-[#5262b8]" href="/">Back to quizzes</Link></main>;
-  const scorePercent = Math.round((result.score / Math.max(1, result.question_count)) * 100);
-  return <main className="landing-page min-h-screen px-5 py-8 text-[#202a3c] sm:px-8"><p className="mx-auto mb-3 max-w-3xl rounded-xl bg-[#edf5d8] px-4 py-3 text-center text-sm font-semibold text-[#36805d]" role="status">Your answers were submitted successfully.</p><section className="relative mx-auto max-w-3xl overflow-hidden rounded-[28px] bg-[#202a3c] px-6 py-8 text-center text-white sm:px-10 sm:py-10"><span className="absolute -right-10 -top-16 size-52 rounded-full border-[28px] border-[#d8ed72] opacity-80" aria-hidden="true"/><div className="relative"><div className="text-[10px] font-bold tracking-[.17em] text-[#d8ed72]">QUIZ COMPLETE</div><h1 className="mt-2 text-2xl font-semibold">Nice work, {result.full_name}!</h1><p className="mt-7 text-6xl font-bold tracking-[-.05em]">{result.score}<span className="ml-1 text-2xl font-medium tracking-normal text-[#c5cad4]">/ {result.question_count}</span></p><p className="mt-2 text-sm text-[#d1d5dc]">{result.correct_count} correct answers</p><div className="mx-auto mt-5 h-2 max-w-xs overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-[#d8ed72]" style={{ width: `${scorePercent}%` }}/></div><div className="mt-8 flex flex-wrap justify-center gap-2"><Link href={`/quizzes/${quizId}`} className="rounded-full bg-[#d8ed72] px-5 py-3 text-sm font-bold text-[#202a3c] no-underline">See leaderboard</Link><Link href="/" className="rounded-full bg-white/10 px-5 py-3 text-sm font-semibold text-white no-underline">More quizzes</Link></div></div></section>{result.review?.length ? <section className="mx-auto mt-8 max-w-3xl"><div className="mb-3 flex items-end justify-between"><h2 className="text-xl font-semibold">{t(lang, "result.review")}</h2><span className="text-xs text-[#777d85]">{result.review.length} questions</span></div>{!result.answers_released && <p className="mb-3 rounded-xl bg-[#fff6e0] px-4 py-3 text-sm font-medium text-[#7a5a14]" role="note">{t(lang, "result.hiddenUntilClose")}</p>}<div className="divide-y divide-[#dcd8ed]">{result.review.map((q, index) => <article key={q.id} className="py-5">{result.answers_released && <div className={`text-[10px] font-bold uppercase tracking-wide ${q.is_correct ? "text-[#36805d]" : "text-[#c25545]"}`}>{q.is_correct ? t(lang, "result.correct") : t(lang, "result.incorrect")} / Question {index + 1}</div>}<h3 className="mt-2 font-semibold">{result.answers_released ? "" : `${index + 1}. `}{q.question_text}</h3><ul className="mt-3 grid gap-2 sm:grid-cols-2">{q.options.map(option => <li key={option.id} className={`rounded-xl border p-3 text-sm ${option.is_correct ? "border-[#9bc479] bg-[#edf5d8]" : option.selected ? (result.answers_released ? "border-[#f1a394] bg-[#ffebe4]" : "border-[#b9b6e0] bg-[#efeefc]") : "border-[#dedbea] bg-white/55"}`}><b>{option.key}.</b> {option.text}{option.is_correct && <span className="ml-2 text-xs font-semibold text-[#36805d]">{t(lang, "result.correct")}</span>}{option.selected && !option.is_correct && <span className={`ml-2 text-xs font-semibold ${result.answers_released ? "text-[#c25545]" : "text-[#5262b8]"}`}>{t(lang, "result.yourAnswer")}</span>}</li>)}</ul>{q.explanation && <p className="mt-3 rounded-lg bg-white/70 p-3 text-sm leading-relaxed text-[#4a5568]"><strong>{t(lang, "result.explanation")}:</strong> {q.explanation}</p>}</article>)}</div></section> : null}</main>;
+  const [result, quiz, board] = await Promise.all([
+    apiGet<AttemptResult>(`/public/attempts/${attemptId}`, token),
+    apiGet<PublicQuiz>(`/public/quizzes/${quizId}`),
+    apiGet<{ data: BoardRow[] }>(`/public/quizzes/${quizId}/leaderboard`),
+  ]);
+  if (!result || result.quiz_id !== quizId) return <ParticipantShell lang={lang}>
+    <div className="card" role="alert"><h1 className="text-2xl"><Bi lang={lang} k="result.unavailable" /></h1><p className="muted mt-2">{t(lang, "quiz.unavailableHint")}</p></div>
+    <HomeLink lang={lang} />
+  </ParticipantShell>;
+
+  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
+  const proto = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  const quizUrl = `${proto}://${host}/quizzes/${quizId}`;
+  const shareHref = `https://wa.me/?text=${encodeURIComponent(`${t(lang, "result.shareText")}\n${quiz?.title ?? ""}\n${quizUrl}`)}`;
+  const now = new Date();
+
+  return <ParticipantShell lang={lang}>
+    <div className="flex flex-col items-center gap-2 text-center">
+      <span className="grid size-20 place-items-center rounded-full bg-jgreen text-white"><CheckIcon size={48} /></span>
+      <h1 className="text-[1.875rem] leading-snug" role="status">{t(lang, "result.submitted")}</h1>
+      {lang === "hi" && <div className="bi-en">Answers submitted</div>}
+      <div className="text-[1.625rem] text-maroon [font-family:var(--font-heading)]"><Bi lang={lang} k="result.well" /></div>
+    </div>
+
+    <section className="card card-cream text-center" aria-label={t(lang, "result.score")}>
+      <div className="muted"><Bi lang={lang} k="result.score" /></div>
+      <div className="text-[4rem] leading-tight text-maroon [font-family:var(--font-heading)]">{result.score} / {result.question_count}</div>
+      {result.rank !== null && <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-gold px-4 py-1.5 text-xl font-bold text-ink">{t(lang, "result.rank")}: {result.rank}</div>}
+    </section>
+
+    {result.answers_released && result.review ? <section className="flex flex-col gap-3" aria-labelledby="review-heading">
+      <h2 id="review-heading" className="sh"><BookIcon size={28} /><span><Bi lang={lang} k="result.reviewTitle" /></span></h2>
+      {result.review.map((q, index) => {
+        const picked = q.options.find((o) => o.selected);
+        const correct = q.options.find((o) => o.is_correct);
+        return <article key={q.id} className="card flex flex-col gap-2.5">
+          <div className="muted font-bold">{t(lang, "result.question")} {index + 1}</div>
+          <p className="m-0 text-[1.375rem] leading-normal [font-family:var(--font-heading)]">{q.question_text}</p>
+          <div className={`ans ${q.is_correct ? "ok" : "bad"}`}>{q.is_correct ? <CheckIcon size={24} /> : <CrossIcon size={24} />}<div>{t(lang, "result.yourAnswerIs")}: {picked ? picked.text : t(lang, "result.noAnswer")}</div></div>
+          {!q.is_correct && correct && <div className="ans ok"><CheckIcon size={24} /><div>{t(lang, "result.correctAnswerIs")}: {correct.text}</div></div>}
+          {q.explanation && <div className="ex"><b className="text-maroon">{t(lang, "result.explanationLabel")} / Explanation</b><br />{q.explanation}</div>}
+        </article>;
+      })}
+    </section> : <div className="card card-cream flex items-start gap-3">
+      <span className="text-maroon"><LockIcon size={28} /></span>
+      <div className="text-[1.1875rem] leading-snug"><b>{t(lang, "result.hiddenTitle")}</b><br />{quiz?.ends_at ? (lang === "hi" ? `${t(lang, "result.hiddenAfter")} ${formatDayTime(quiz.ends_at, now, lang)} के बाद` : `${t(lang, "result.hiddenAfter")} after ${formatDayTime(quiz.ends_at, now, lang)}`) : `${t(lang, "result.hiddenAfter")} ${t(lang, "result.hiddenAfterClose")}`}</div>
+    </div>}
+
+    <a href={shareHref} target="_blank" rel="noopener noreferrer" className="btn btn-green"><ChatIcon size={26} /><span><Bi lang={lang} k="result.share" /></span></a>
+    <LeaderboardList rows={board?.data ?? []} lang={lang} me={result.full_name} limit={10} />
+    <form action={switchParticipant}><input type="hidden" name="quiz_id" value={quizId} /><button className="btn btn-outline"><span><Bi lang={lang} k="result.someoneElse" /></span></button></form>
+    <HomeLink lang={lang} />
+  </ParticipantShell>;
 }

@@ -6,8 +6,8 @@ import { useState } from "react";
 export function BrandLogo({ alt }: { alt: string }) {
   const [missing, setMissing] = useState(false);
   if (missing) {
-    return <span className="grid size-9 place-items-center rounded-[12px] bg-[#f36f55] text-sm font-black text-[#202a3c]" aria-hidden="true">त</span>;
+    return <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-dashed border-gold bg-[#8d3535] text-lg font-bold text-gold-soft" aria-hidden="true">त</span>;
   }
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/logo.png" alt={alt} className="size-9 rounded-[12px] object-contain" onError={() => setMissing(true)} />;
+  return <img src="/logo.png" alt={alt} className="size-12 shrink-0 rounded-lg object-contain" onError={() => setMissing(true)} />;
 }
