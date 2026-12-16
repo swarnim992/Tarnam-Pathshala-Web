@@ -7,6 +7,7 @@ import { LoadingScreen } from "@/app/loading-screen";
 import { apiGet, type ClassChip, type PublicQuiz, type QuizList } from "@/lib/api";
 import { formatClock, formatDayTime } from "@/lib/format";
 import { getLang, t, type Lang } from "@/lib/i18n";
+import { formatDuration } from "@/lib/i18n/dict";
 
 type Search = { classroom_id?: string; older?: string; more?: string };
 
@@ -29,7 +30,7 @@ function ActiveCard({ quiz, lang, now }: { quiz: PublicQuiz; lang: Lang; now: Da
     <h2 className="my-2.5 text-[1.75rem] leading-snug">{quiz.title}</h2>
     <span className="tag">{classLabel(quiz, lang)}</span>
     <div className="my-3 flex flex-col gap-1.5">
-      <div className="flex items-center gap-2"><PencilIcon size={22} />{quiz.question_count} {t(lang, "quiz.count")}{quiz.duration_minutes ? ` · ${quiz.duration_minutes} ${t(lang, "quiz.durationMin")}` : ""}</div>
+      <div className="flex items-center gap-2"><PencilIcon size={22} />{quiz.question_count} {t(lang, "quiz.count")}{quiz.duration_minutes ? ` · ${formatDuration(lang, quiz.duration_minutes)}` : ""}</div>
       <div className="flex items-center gap-2"><ClockIcon size={22} />{quiz.ends_at ? (lang === "hi" ? `${formatDayTime(quiz.ends_at, now, lang)} ${t(lang, "home.openUntil")}` : `${t(lang, "home.openUntil")} ${formatDayTime(quiz.ends_at, now, lang)}`) : t(lang, "home.openTillTeacher")}</div>
     </div>
     <Link href={`/quizzes/${quiz.id}`} className="btn"><ChevronRight size={24} /><span><Bi lang={lang} k="home.start" /></span></Link>

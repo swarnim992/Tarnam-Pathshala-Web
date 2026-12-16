@@ -11,3 +11,13 @@ export function t(lang: Lang, key: MessageKey): string {
 }
 
 export type { MessageKey };
+
+/** "45 मिनट", "10 घंटे", "1 घंटा 30 मिनट" — a readable duration. */
+export function formatDuration(lang: Lang, minutes: number): string {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  const hi = lang === "hi";
+  const hourWord = hi ? (h === 1 ? "घंटा" : "घंटे") : (h === 1 ? "hr" : "hrs");
+  const minWord = hi ? "मिनट" : "min";
+  if (h === 0) return `${m} ${minWord}`;
+  return m ? `${h} ${hourWord} ${m} ${minWord}` : `${h} ${hourWord}`;
+}

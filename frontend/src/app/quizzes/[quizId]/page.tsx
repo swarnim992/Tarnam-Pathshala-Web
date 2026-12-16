@@ -9,6 +9,7 @@ import { HomeLink, ParticipantShell } from "@/components/participant-shell";
 import { apiGet, type BoardRow, type PublicQuiz, type Question } from "@/lib/api";
 import { formatDayTime } from "@/lib/format";
 import { getLang, t, type Lang } from "@/lib/i18n";
+import { formatDuration } from "@/lib/i18n/dict";
 import { LeaderboardList } from "./leaderboard-list";
 
 type Props = { params: Promise<{ quizId: string }>; searchParams: Promise<{ error?: string }> };
@@ -71,7 +72,7 @@ async function PublicQuizContent({ params, searchParams }: Props) {
       <span className="tag self-start">{quiz.classroom_name ?? t(lang, "quiz.publicClass")}</span>
       <h1 id="quiz-title" className="text-[1.75rem] leading-snug">{quiz.title}</h1>
       <div className="muted flex flex-wrap gap-x-4 gap-y-1">
-        <span className="inline-flex items-center gap-1.5"><PencilIcon size={20} />{quiz.question_count} {t(lang, "quiz.count")}{quiz.duration_minutes ? ` · ${quiz.duration_minutes} ${t(lang, "quiz.durationMin")}` : ""}</span>
+        <span className="inline-flex items-center gap-1.5"><PencilIcon size={20} />{quiz.question_count} {t(lang, "quiz.count")}{quiz.duration_minutes ? ` · ${formatDuration(lang, quiz.duration_minutes)}` : ""}</span>
         {quiz.ends_at && active && <span className="inline-flex items-center gap-1.5"><ClockIcon size={20} />{formatDayTime(quiz.ends_at, now, lang)}</span>}
       </div>
     </section>

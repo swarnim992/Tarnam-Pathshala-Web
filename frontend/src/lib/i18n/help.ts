@@ -8,7 +8,7 @@ export const participantHelp: { title: Pair; sections: HelpSection[] } = {
   title: { hi: "सहायता: प्रश्नोत्तरी कैसे दें", en: "Help: how to take a quiz" },
   sections: [
     { title: { hi: "कैसे जुड़ें", en: "How to join" }, steps: [
-      { hi: "मुख पृष्ठ पर आज की प्रश्नोत्तरी चुनें, या शिक्षक का भेजा लिंक खोलें।", en: "Pick today's quiz on the home page, or open the link your teacher sent." },
+      { hi: "मुख पृष्ठ पर आज की प्रश्नोत्तरी चुनें, या अध्यापक का भेजा लिंक खोलें।", en: "Pick today's quiz on the home page, or open the link your teacher sent." },
       { hi: "अपना नाम और मोबाइल नंबर लिखें। खाता या OTP नहीं चाहिए।", en: "Enter your name and mobile number. No account or OTP." },
       { hi: "\"प्रारंभ करें\" दबाएँ।", en: "Press Start." },
     ] },
@@ -33,7 +33,7 @@ export const participantHelp: { title: Pair; sections: HelpSection[] } = {
 };
 
 export const teacherHelp: { title: Pair; sections: HelpSection[] } = {
-  title: { hi: "सहायता: शिक्षकों के लिए", en: "Help: for teachers" },
+  title: { hi: "सहायता: अध्यापकों के लिए", en: "Help: for teachers" },
   sections: [
     { title: { hi: "3 चरणों में प्रश्नोत्तरी बनाएँ", en: "Create a quiz in 3 steps" }, steps: [
       { hi: "\"नई प्रश्नोत्तरी\" दबाएँ, शीर्षक और कक्षा चुनें, और पाठ लिखें या फोटो लगाएँ।", en: "Press New quiz, choose a title and class, then type the text or add a photo." },
@@ -50,7 +50,7 @@ export const teacherHelp: { title: Pair; sections: HelpSection[] } = {
     ] },
     { title: { hi: "समय के विकल्प", en: "Timing options" }, steps: [
       { hi: "अभी शुरू करें, या आगे की तारीख और समय चुनें।", en: "Start now, or choose a later date and time." },
-      { hi: "बंद होने का समय चुनें, या शिक्षक के बंद करने तक खुला रखें।", en: "Pick a closing time, or keep it open until you end it." },
+      { hi: "बंद होने का समय चुनें, या अध्यापक के बंद करने तक खुला रखें।", en: "Pick a closing time, or keep it open until you end it." },
       { hi: "कुल अवधि (मिनट) रखने पर हर व्यक्ति को उतना ही समय मिलता है।", en: "With a duration in minutes, each person gets the same time to answer." },
     ] },
     { title: { hi: "WhatsApp पर साझा करना", en: "Sharing on WhatsApp" }, steps: [
