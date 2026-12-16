@@ -39,6 +39,8 @@ export const en: Record<MessageKey, string> = {
   "result.incorrect": "Incorrect",
   "result.explanation": "Explanation",
   "result.yourAnswer": "Your answer",
+  "nav.help": "Help",
+  "home.olderUpcoming": "Show more upcoming",
   "site.footerTeacher": "Teacher sign in",
   "nav.textSize": "Larger text",
   "nav.langLabel": "Change language",

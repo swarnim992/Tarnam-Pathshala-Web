@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useFormStatus } from "react-dom";
 import { quizRowAction } from "@/app/teacher/actions";
 import { ts } from "@/lib/i18n/staff";
+import { siteUrl } from "@/lib/site-url";
 import type { Lang } from "@/lib/i18n/config";
 
 function Submit({ label, className }: { label: string; className: string }) {
@@ -36,7 +37,7 @@ export function QuizActionButton({ lang, quizId, kind, label, confirmKey, return
 
 const subscribe = () => () => {};
 function useOrigin(): string {
-  return useSyncExternalStore(subscribe, () => window.location.origin, () => "");
+  return useSyncExternalStore(subscribe, () => siteUrl() || window.location.origin, () => siteUrl());
 }
 
 export function shareMessage(lang: Lang, title: string, link: string) {

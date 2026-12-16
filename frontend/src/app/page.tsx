@@ -8,12 +8,13 @@ import { apiGet, type ClassChip, type PublicQuiz, type QuizList } from "@/lib/ap
 import { formatClock, formatDayTime } from "@/lib/format";
 import { getLang, t, type Lang } from "@/lib/i18n";
 
-type Search = { classroom_id?: string; older?: string };
+type Search = { classroom_id?: string; older?: string; more?: string };
 
-function homeHref(classroom: string, older = false) {
+function homeHref(classroom: string, older = false, more = false) {
   const params = new URLSearchParams();
   if (classroom) params.set("classroom_id", classroom);
   if (older) params.set("older", "1");
+  if (more) params.set("more", "1");
   const query = params.toString();
   return query ? `/?${query}` : "/";
 }
@@ -49,10 +50,11 @@ async function HomeContent({ searchParams }: { searchParams: Promise<Search> }) 
   const [params, lang] = await Promise.all([searchParams, getLang()]);
   const classroom = typeof params.classroom_id === "string" ? params.classroom_id.trim() : "";
   const older = params.older === "1";
+  const more = params.more === "1";
   const filter = classroom ? `&classroom_id=${encodeURIComponent(classroom)}` : "";
   const [active, upcoming, past, classes] = await Promise.all([
     apiGet<QuizList>(`/public/quizzes?status=active&page_size=10${filter}`),
-    apiGet<QuizList>(`/public/quizzes?status=upcoming&page_size=10${filter}`),
+    apiGet<QuizList>(`/public/quizzes?status=upcoming&page_size=${more ? 30 : 5}${filter}`),
     apiGet<QuizList>(`/public/quizzes?status=past&page_size=${older ? 30 : 5}${filter}`),
     apiGet<{ data: ClassChip[] }>("/public/classrooms"),
   ]);
@@ -71,11 +73,12 @@ async function HomeContent({ searchParams }: { searchParams: Promise<Search> }) 
       {upcoming && upcoming.data.length > 0 && <>
         <h2 className="sh"><Bi lang={lang} k="home.upcoming" /></h2>
         {upcoming.data.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} lang={lang} now={now} kind="upcoming" />)}
+        {!more && upcoming.total > upcoming.data.length && <Link href={homeHref(classroom, older, true)} className="btn btn-outline !min-h-14"><span><Bi lang={lang} k="home.olderUpcoming" /></span></Link>}
       </>}
       {past && past.data.length > 0 && <>
         <h2 className="sh"><Bi lang={lang} k="home.past" /></h2>
         {past.data.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} lang={lang} now={now} kind="past" />)}
-        {!older && past.total > past.data.length && <Link href={homeHref(classroom, true)} className="btn btn-outline !min-h-14"><span><Bi lang={lang} k="home.older" /></span></Link>}
+        {!older && past.total > past.data.length && <Link href={homeHref(classroom, true, more)} className="btn btn-outline !min-h-14"><span><Bi lang={lang} k="home.older" /></span></Link>}
       </>}
     </>}
   </ParticipantShell>;

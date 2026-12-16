@@ -10,6 +10,7 @@ export function StaffNav({ lang, isAdmin }: { lang: Lang; isAdmin: boolean }) {
   const items = [
     { href: "/teacher", label: ts(lang, "navHome"), active: pathname === "/teacher" || pathname.startsWith("/teacher/quizzes") },
     { href: "/teacher/settings", label: ts(lang, "navSettings"), active: pathname.startsWith("/teacher/settings") },
+    { href: "/teacher/help", label: ts(lang, "navHelp"), active: pathname.startsWith("/teacher/help") },
     ...(isAdmin ? [{ href: "/admin", label: ts(lang, "navAdmin"), active: pathname.startsWith("/admin") }] : []),
   ];
   return <nav aria-label="main" className="flex gap-2">

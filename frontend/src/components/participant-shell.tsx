@@ -25,6 +25,7 @@ export function ParticipantShell({ lang, children }: { lang: Lang; children: Rea
     <footer className="mt-4 border-t border-gold bg-cream px-4 py-4 text-center">
       <nav aria-label="footer" className="mx-auto flex max-w-xl flex-col items-center gap-2">
         <Link href="/leaderboard" className="font-semibold"><Bi lang={lang} k="nav.monthly" /></Link>
+        <Link href="/help" className="font-semibold"><Bi lang={lang} k="nav.help" /></Link>
         <Link href="/login" className="text-base">{t(lang, "site.footerTeacher")}</Link>
       </nav>
     </footer>

@@ -9,6 +9,7 @@ import { HomeLink, ParticipantShell } from "@/components/participant-shell";
 import { apiGet, type AttemptResult, type BoardRow, type PublicQuiz } from "@/lib/api";
 import { formatDayTime } from "@/lib/format";
 import { getLang, t } from "@/lib/i18n";
+import { siteUrl } from "@/lib/site-url";
 import { LeaderboardList } from "../../leaderboard-list";
 
 type Props = { params: Promise<{ quizId: string; attemptId: string }> };
@@ -33,7 +34,7 @@ async function Content({ params }: Props) {
 
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
   const proto = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const quizUrl = `${proto}://${host}/quizzes/${quizId}`;
+  const quizUrl = `${siteUrl() || `${proto}://${host}`}/quizzes/${quizId}`;
   const shareHref = `https://wa.me/?text=${encodeURIComponent(`${t(lang, "result.shareText")}\n${quiz?.title ?? ""}\n${quizUrl}`)}`;
   const now = new Date();
 

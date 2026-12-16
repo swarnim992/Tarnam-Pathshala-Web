@@ -76,8 +76,3 @@ export async function staffFetch<T = unknown>(token: string, path: string, init:
     return { ok: false, status: 0, detail: "" };
   }
 }
-
-/** Public site URL for share links. Falls back to the request origin on the client. */
-export function siteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
-}

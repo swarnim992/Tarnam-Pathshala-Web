@@ -38,6 +38,8 @@ export const hi = {
   "result.incorrect": "गलत",
   "result.explanation": "स्पष्टीकरण",
   "result.yourAnswer": "आपका उत्तर",
+  "nav.help": "सहायता",
+  "home.olderUpcoming": "और आने वाली देखें",
   "site.footerTeacher": "शिक्षक लॉगिन",
   "nav.textSize": "अक्षर बड़े करें",
   "nav.langLabel": "भाषा बदलें",
