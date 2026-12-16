@@ -57,7 +57,7 @@ async function TeacherHomeContent({ searchParams }: { searchParams: Promise<{ er
   const first = staff.name.split(" ")[0] ?? staff.name;
   return <>
     <div><h1 className="text-[2rem] leading-tight">{ts(lang, "greeting")}, {first} जी</h1></div>
-    <div className="mand" aria-hidden="true" />
+    
     <Link href="/teacher/quizzes/new" className="btn"><span><SBi lang={lang} k="newQuiz" /></span></Link>
     {(params.error || params.access === "denied" || !result.ok) && <p className="err" role="alert">{!result.ok && result.status === 0 ? ts(lang, "apiDown") : ts(lang, "actionFailed")}</p>}
     <Section k="today" lang={lang} quizzes={by("active")} now={now} />

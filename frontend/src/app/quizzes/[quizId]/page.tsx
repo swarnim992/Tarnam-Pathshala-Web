@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { createGuestSession, switchParticipant } from "@/app/actions";
 import { LoadingScreen } from "@/app/loading-screen";
 import { Bi } from "@/components/bi";
-import { CheckIcon, ChevronLeft, ChevronRight, ClockIcon, PencilIcon } from "@/components/icons";
+import { CheckIcon, SparkleIcon, ChevronLeft, ChevronRight, ClockIcon, PencilIcon } from "@/components/icons";
 import { HomeLink, ParticipantShell } from "@/components/participant-shell";
 import { apiGet, type BoardRow, type PublicQuiz, type Question } from "@/lib/api";
 import { formatDayTime } from "@/lib/format";
@@ -22,15 +22,15 @@ function PastQuestions({ questions, lang }: { questions: Question[]; lang: Lang 
   return <section className="flex flex-col gap-3" aria-labelledby="answers-heading">
     <h2 id="answers-heading" className="sh"><Bi lang={lang} k="quiz.answersTitle" /></h2>
     {questions.length === 0 ? <p className="card muted">{t(lang, "quiz.questionsUnavailable")}</p> : questions.map((question, index) => <article key={question.id} className="card flex flex-col gap-2.5">
-      <div className="muted font-bold">{t(lang, "take.question")} {index + 1}</div>
-      <p className="m-0 text-[1.375rem] leading-normal [font-family:var(--font-heading)]">{question.question_text}</p>
+      <span className="tag self-start">{t(lang, "take.question")} {index + 1}</span>
+      <p className="m-0 text-[1.375rem] font-bold leading-snug text-ink [font-family:var(--font-heading)]">{question.question_text}</p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {question.options.map((option) => <li key={option.id} className={`ans ${option.is_correct ? "ok" : ""}`}>
           {option.is_correct ? <CheckIcon size={24} /> : <span className="ltr !size-6 !text-sm">{option.key}</span>}
           <span>{option.text}{option.is_correct && <span className="bi-en !text-[#2E7D4F]">{t(lang, "quiz.correctAnswer")}</span>}</span>
         </li>)}
       </ul>
-      {question.explanation && <div className="ex"><b className="text-maroon">{t(lang, "result.explanationLabel")} / Explanation</b><br />{question.explanation}</div>}
+      {question.explanation && <div className="ex"><b className="inline-flex items-center gap-1.5 text-maroon"><SparkleIcon size={18} />{t(lang, "result.explanationLabel")} / Explanation</b><br />{question.explanation}</div>}
     </article>)}
   </section>;
 }
@@ -76,8 +76,7 @@ async function PublicQuizContent({ params, searchParams }: Props) {
         {quiz.ends_at && active && <span className="inline-flex items-center gap-1.5"><ClockIcon size={20} />{formatDayTime(quiz.ends_at, now, lang)}</span>}
       </div>
     </section>
-    <div className="mand" aria-hidden="true" />
-
+    
     {active && (attempt ? <div className="card card-cream flex flex-col gap-3">
       <h2 className="text-2xl"><Bi lang={lang} k="quiz.alreadyDone" /></h2>
       <Link href={`/quizzes/${quizId}/result/${attempt.id}`} className="btn"><span><Bi lang={lang} k="quiz.seeResult" /></span><ChevronRight size={24} /></Link>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Watermark } from "@/components/watermark";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { TextSizeToggle } from "@/components/text-size";
@@ -11,17 +12,19 @@ import { ts } from "@/lib/i18n/staff";
 export function StaffShell({ lang, isAdmin, name, children }: { lang: Lang; isAdmin: boolean; name: string; children: React.ReactNode }) {
   const [site, place] = t(lang, "site.name").split(", ");
   return <div className="pw">
-    <header>
-      <div className="flex flex-wrap items-center gap-2.5 bg-maroon px-4 py-3 text-white">
-        <Link href="/teacher" className="flex min-w-0 flex-1 items-center gap-2.5 !text-white no-underline" aria-label={t(lang, "site.name")}>
+    <Watermark />
+    <header className="sticky top-0 z-20 border-b border-[#F1E6D8] bg-white/80 backdrop-blur-[14px]">
+      <div className="hdr hdr-flat">
+        <div className="hdr-in">
+        <Link href="/teacher" className="flex min-w-0 flex-1 items-center gap-2.5 no-underline" aria-label={t(lang, "site.name")}>
           <BrandLogo alt={t(lang, "site.logoAlt")} />
-          <span className="min-w-0"><span className="block text-[1.0625rem] leading-tight [font-family:var(--font-heading)]">{site}</span><span className="block text-base text-gold-soft">{place}</span></span>
+          <span className="hdr-ttl min-w-0">{site}<small>{place}</small></span>
         </Link>
-        <LanguageToggle lang={lang} onDark />
+        <LanguageToggle lang={lang} />
         <TextSizeToggle label={t(lang, "nav.textSize")} />
+        </div>
       </div>
-      <div className="flag" aria-hidden="true" />
-      <div className="border-b border-gold bg-cream">
+      <div className="border-t border-[#F1E6D8]">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-2">
           <StaffNav lang={lang} isAdmin={isAdmin} />
           <form action={signOut} className="ml-auto flex items-center gap-2">

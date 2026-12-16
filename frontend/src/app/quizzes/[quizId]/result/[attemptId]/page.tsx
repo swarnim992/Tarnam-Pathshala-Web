@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { switchParticipant } from "@/app/actions";
 import { LoadingScreen } from "@/app/loading-screen";
 import { Bi } from "@/components/bi";
-import { BookIcon, ChatIcon, CheckIcon, CrossIcon, LockIcon } from "@/components/icons";
+import { BookIcon, ChatIcon, CheckIcon, CrossIcon, LockIcon, SparkleIcon, TrophyIcon } from "@/components/icons";
+import { ScoreRing } from "@/components/score-ring";
 import { HomeLink, ParticipantShell } from "@/components/participant-shell";
 import { apiGet, type AttemptResult, type BoardRow, type PublicQuiz } from "@/lib/api";
 import { formatDayTime } from "@/lib/format";
@@ -39,18 +40,14 @@ async function Content({ params }: Props) {
   const now = new Date();
 
   return <ParticipantShell lang={lang}>
-    <div className="flex flex-col items-center gap-2 text-center">
-      <span className="grid size-20 place-items-center rounded-full bg-jgreen text-white"><CheckIcon size={48} /></span>
-      <h1 className="text-[1.875rem] leading-snug" role="status">{t(lang, "result.submitted")}</h1>
-      {lang === "hi" && <div className="bi-en">Answers submitted</div>}
-      <div className="text-[1.625rem] text-maroon [font-family:var(--font-heading)]"><Bi lang={lang} k="result.well" /></div>
-    </div>
-
-    <section className="card card-cream text-center" aria-label={t(lang, "result.score")}>
+    <h1 className="sr-only" role="status">{t(lang, "result.submitted")}</h1>
+    <section className="gb" aria-label={t(lang, "result.score")}><div className="card flex flex-col items-center gap-3 text-center">
       <div className="muted"><Bi lang={lang} k="result.score" /></div>
-      <div className="text-[4rem] leading-tight text-maroon [font-family:var(--font-heading)]">{result.score} / {result.question_count}</div>
-      {result.rank !== null && <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-gold px-4 py-1.5 text-xl font-bold text-ink">{t(lang, "result.rank")}: {result.rank}</div>}
-    </section>
+      <ScoreRing score={result.score} total={result.question_count} label={`${t(lang, "result.score")}: ${result.score} / ${result.question_count}`} />
+      {result.rank !== null && <div className="inline-flex items-center gap-2 rounded-full bg-[#FBEFC9] px-4 py-1.5 text-xl font-bold text-ink"><TrophyIcon size={22} />{t(lang, "result.rank")}: {result.rank}</div>}
+      <p className="m-0 text-[1.75rem] font-bold text-maroon [font-family:var(--font-heading)]" aria-hidden="true">{t(lang, "result.submitted")}</p>
+      <div className="text-xl text-maroon"><Bi lang={lang} k="result.well" /></div>
+    </div></section>
 
     {result.answers_released && result.review ? <section className="flex flex-col gap-3" aria-labelledby="review-heading">
       <h2 id="review-heading" className="sh"><BookIcon size={28} /><span><Bi lang={lang} k="result.reviewTitle" /></span></h2>
@@ -58,14 +55,14 @@ async function Content({ params }: Props) {
         const picked = q.options.find((o) => o.selected);
         const correct = q.options.find((o) => o.is_correct);
         return <article key={q.id} className="card flex flex-col gap-2.5">
-          <div className="muted font-bold">{t(lang, "result.question")} {index + 1}</div>
-          <p className="m-0 text-[1.375rem] leading-normal [font-family:var(--font-heading)]">{q.question_text}</p>
-          <div className={`ans ${q.is_correct ? "ok" : "bad"}`}>{q.is_correct ? <CheckIcon size={24} /> : <CrossIcon size={24} />}<div>{t(lang, "result.yourAnswerIs")}: {picked ? picked.text : t(lang, "result.noAnswer")}</div></div>
-          {!q.is_correct && correct && <div className="ans ok"><CheckIcon size={24} /><div>{t(lang, "result.correctAnswerIs")}: {correct.text}</div></div>}
-          {q.explanation && <div className="ex"><b className="text-maroon">{t(lang, "result.explanationLabel")} / Explanation</b><br />{q.explanation}</div>}
+          <span className="tag self-start">{t(lang, "result.question")} {index + 1}</span>
+          <p className="m-0 text-[1.375rem] font-bold leading-snug text-ink [font-family:var(--font-heading)]">{q.question_text}</p>
+          <div className={`ans rounded-2xl px-3 py-2 ${q.is_correct ? "ok bg-[#E7F5EC]" : "bad bg-[#FDECEA]"}`}>{q.is_correct ? <CheckIcon size={24} /> : <CrossIcon size={24} />}<div>{t(lang, "result.yourAnswerIs")}: {picked ? picked.text : t(lang, "result.noAnswer")}</div></div>
+          {!q.is_correct && correct && <div className="ans ok rounded-2xl bg-[#E7F5EC] px-3 py-2"><CheckIcon size={24} /><div>{t(lang, "result.correctAnswerIs")}: {correct.text}</div></div>}
+          {q.explanation && <div className="ex"><b className="inline-flex items-center gap-1.5 text-maroon"><SparkleIcon size={18} />{t(lang, "result.explanationLabel")} / Explanation</b><br />{q.explanation}</div>}
         </article>;
       })}
-    </section> : <div className="card card-cream flex items-start gap-3">
+    </section> : <div className="card flex items-start gap-3">
       <span className="text-maroon"><LockIcon size={28} /></span>
       <div className="text-[1.1875rem] leading-snug"><b>{t(lang, "result.hiddenTitle")}</b><br />{quiz?.ends_at ? (lang === "hi" ? `${t(lang, "result.hiddenAfter")} ${formatDayTime(quiz.ends_at, now, lang)} के बाद` : `${t(lang, "result.hiddenAfter")} after ${formatDayTime(quiz.ends_at, now, lang)}`) : `${t(lang, "result.hiddenAfter")} ${t(lang, "result.hiddenAfterClose")}`}</div>
     </div>}

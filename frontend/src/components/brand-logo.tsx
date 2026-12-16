@@ -12,8 +12,8 @@ export function BrandLogo({ alt }: { alt: string }) {
     if (img && img.complete && img.naturalWidth === 0) setMissing(true);
   }, []);
   if (missing) {
-    return <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-dashed border-gold bg-[#8d3535] text-lg font-bold text-gold-soft" aria-hidden="true">त</span>;
+    return <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-maroon text-lg font-bold text-gold-soft" aria-hidden="true">त</span>;
   }
   // eslint-disable-next-line @next/next/no-img-element
-  return <img ref={imgRef} src="/logo.png" alt={alt} className="size-12 shrink-0 rounded-lg object-contain" onError={() => setMissing(true)} />;
+  return <img ref={imgRef} src="/logo.png" alt={alt} className="size-11 shrink-0 rounded-xl object-contain" onError={() => setMissing(true)} />;
 }

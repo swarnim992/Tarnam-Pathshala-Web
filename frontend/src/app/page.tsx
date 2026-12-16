@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ParticipantShell } from "@/components/participant-shell";
 import { Bi } from "@/components/bi";
-import { BookIcon, ChevronRight, ClockIcon, LotusIcon, PencilIcon } from "@/components/icons";
+import { CalendarIcon, ClockIcon, PlayIcon, TrophyIcon } from "@/components/icons";
 import { LoadingScreen } from "@/app/loading-screen";
 import { apiGet, type ClassChip, type PublicQuiz, type QuizList } from "@/lib/api";
 import { formatClock, formatDayTime } from "@/lib/format";
@@ -24,17 +24,37 @@ function classLabel(quiz: PublicQuiz, lang: Lang) {
   return quiz.classroom_name ?? t(lang, "quiz.publicClass");
 }
 
+function Ring({ count, max = 20 }: { count: number; max?: number }) {
+  const r = 34, c = 2 * Math.PI * r;
+  const frac = Math.min(1, Math.max(0.08, count / max));
+  return <span className="ring-wrap" style={{ width: 84, height: 84 }}>
+    <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true" focusable="false">
+      <defs><linearGradient id="home-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#E8731A" /><stop offset="1" stopColor="#D9485F" /></linearGradient></defs>
+      <circle cx="42" cy="42" r={r} fill="none" stroke="#F3E6D6" strokeWidth="7" />
+      <circle cx="42" cy="42" r={r} fill="none" stroke="url(#home-ring)" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform="rotate(-90 42 42)" />
+    </svg>
+    <span className="ring-num">{count}</span>
+  </span>;
+}
+
+function timeLeft(endsAt: string | null, now: Date, lang: Lang) {
+  if (!endsAt) return null;
+  const mins = Math.floor((new Date(endsAt).getTime() - now.getTime()) / 60000);
+  if (mins <= 0) return null;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  if (lang === "hi") return `${h > 0 ? `${h} घं ` : ""}${m} मि शेष`;
+  return `${h > 0 ? `${h} h ` : ""}${m} min left`;
+}
+
 function ActiveCard({ quiz, lang, now }: { quiz: PublicQuiz; lang: Lang; now: Date }) {
-  return <section className="card" style={{ borderWidth: 3 }} aria-label={quiz.title}>
-    <div className="flex items-center gap-2 font-bold text-maroon"><BookIcon size={26} /><div><Bi lang={lang} k="home.today" /></div></div>
-    <h2 className="my-2.5 text-[1.75rem] leading-snug">{quiz.title}</h2>
-    <span className="tag">{classLabel(quiz, lang)}</span>
-    <div className="my-3 flex flex-col gap-1.5">
-      <div className="flex items-center gap-2"><PencilIcon size={22} />{quiz.question_count} {t(lang, "quiz.count")}{quiz.duration_minutes ? ` · ${formatDuration(lang, quiz.duration_minutes)}` : ""}</div>
-      <div className="flex items-center gap-2"><ClockIcon size={22} />{quiz.ends_at ? (lang === "hi" ? `${formatDayTime(quiz.ends_at, now, lang)} ${t(lang, "home.openUntil")}` : `${t(lang, "home.openUntil")} ${formatDayTime(quiz.ends_at, now, lang)}`) : t(lang, "home.openTillTeacher")}</div>
-    </div>
-    <Link href={`/quizzes/${quiz.id}`} className="btn"><ChevronRight size={24} /><span><Bi lang={lang} k="home.start" /></span></Link>
-  </section>;
+  const left = timeLeft(quiz.ends_at, now, lang);
+  return <section className="gb" aria-label={quiz.title}><div className="card flex flex-col gap-4">
+    <div className="flex items-center justify-between gap-2"><div className="font-bold text-maroon"><Bi lang={lang} k="home.today" /></div>{left && <span className="tp"><ClockIcon size={18} />{left}</span>}</div>
+    <div className="flex items-center gap-4"><Ring count={quiz.question_count} /><h2 className="min-w-0 text-[1.5rem] leading-snug">{quiz.title}</h2></div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="tag">{classLabel(quiz, lang)}</span><span className="muted">{quiz.question_count} {t(lang, "quiz.count")}{quiz.duration_minutes ? ` · ${formatDuration(lang, quiz.duration_minutes)}` : ""}</span></div>
+    <div className="muted flex items-center gap-2"><ClockIcon size={20} />{quiz.ends_at ? (lang === "hi" ? `${formatDayTime(quiz.ends_at, now, lang)} ${t(lang, "home.openUntil")}` : `${t(lang, "home.openUntil")} ${formatDayTime(quiz.ends_at, now, lang)}`) : t(lang, "home.openTillTeacher")}</div>
+    <Link href={`/quizzes/${quiz.id}`} className="btn"><PlayIcon size={24} /><span><Bi lang={lang} k="home.start" /></span></Link>
+  </div></section>;
 }
 
 function QuizRow({ quiz, lang, now, kind }: { quiz: PublicQuiz; lang: Lang; now: Date; kind: "upcoming" | "past" }) {
@@ -42,8 +62,8 @@ function QuizRow({ quiz, lang, now, kind }: { quiz: PublicQuiz; lang: Lang; now:
     ? quiz.starts_at ? formatDayTime(quiz.starts_at, now, lang) : ""
     : quiz.ends_at ? formatDayTime(quiz.ends_at, now, lang) : `${quiz.participant_count} ${t(lang, "home.participated")}`;
   return <Link href={`/quizzes/${quiz.id}`} className="row row-link">
-    <span className="min-w-0 flex-1"><span className="block text-lg font-bold leading-snug">{quiz.title}</span><span className="muted block">{classLabel(quiz, lang)}{when ? ` · ${when}` : ""}</span></span>
-    <span className="tag shrink-0">{kind === "past" ? t(lang, "home.answers") : formatClock(quiz.starts_at ?? quiz.published_at, lang)}</span>
+    <span className="min-w-0 flex-1"><span className="block text-[1.25rem] font-semibold leading-snug">{quiz.title}</span><span className="muted block">{classLabel(quiz, lang)}{when ? ` · ${when}` : ""}</span></span>
+    <span className={kind === "past" ? "chip shrink-0" : "tag shrink-0"}>{kind === "past" ? t(lang, "home.answers") : formatClock(quiz.starts_at ?? quiz.published_at, lang)}</span>
   </Link>;
 }
 
@@ -64,20 +84,20 @@ async function HomeContent({ searchParams }: { searchParams: Promise<Search> }) 
   const apiDown = !active && !upcoming && !past;
 
   return <ParticipantShell lang={lang}>
-    <div className="flex items-center gap-3 text-gold"><LotusIcon size={44} /><div><h1 className="text-[2.125rem] leading-tight">{t(lang, "home.greeting")}</h1><div className="muted">{t(lang, "home.greetingSub")}</div></div></div>
-    <div className="mand" aria-hidden="true" />
+    <div><h1 className="text-[1.875rem] leading-tight">{t(lang, "home.greeting")}</h1><div className="text-[1.1875rem] text-[#4A3426]">{t(lang, "home.greetingSub")}</div></div>
+    
     {apiDown ? <div className="card" role="alert"><h2 className="text-2xl"><Bi lang={lang} k="home.unavailable" /></h2><p className="muted mt-1.5">{t(lang, "home.unavailableHint")}</p></div> : <>
-      <nav aria-label={t(lang, "home.classes")} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1.5 pt-0.5">
+      <nav aria-label={t(lang, "home.classes")} className="flex flex-wrap gap-2.5">
         {chips.map((chip) => <Link key={chip.id || "all"} href={homeHref(chip.id)} className="chip" aria-current={classroom === chip.id ? "true" : undefined}>{chip.name}</Link>)}
       </nav>
       {active && active.data.length > 0 ? active.data.map((quiz) => <ActiveCard key={quiz.id} quiz={quiz} lang={lang} now={now} />) : <div className="card"><p className="font-semibold"><Bi lang={lang} k="home.noToday" /></p></div>}
       {upcoming && upcoming.data.length > 0 && <>
-        <h2 className="sh"><Bi lang={lang} k="home.upcoming" /></h2>
+        <h2 className="sh"><CalendarIcon size={24} /><span><Bi lang={lang} k="home.upcoming" /></span></h2>
         {upcoming.data.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} lang={lang} now={now} kind="upcoming" />)}
         {!more && upcoming.total > upcoming.data.length && <Link href={homeHref(classroom, older, true)} className="btn btn-outline !min-h-14"><span><Bi lang={lang} k="home.olderUpcoming" /></span></Link>}
       </>}
       {past && past.data.length > 0 && <>
-        <h2 className="sh"><Bi lang={lang} k="home.past" /></h2>
+        <h2 className="sh"><TrophyIcon size={24} /><span><Bi lang={lang} k="home.past" /></span></h2>
         {past.data.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} lang={lang} now={now} kind="past" />)}
         {!older && past.total > past.data.length && <Link href={homeHref(classroom, true, more)} className="btn btn-outline !min-h-14"><span><Bi lang={lang} k="home.older" /></span></Link>}
       </>}

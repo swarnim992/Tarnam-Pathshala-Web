@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Mukta, Tiro_Devanagari_Hindi } from "next/font/google";
+import { Baloo_2, Mukta } from "next/font/google";
 import "./globals.css";
 import { HtmlLang } from "@/components/html-lang";
 import { TextSizeInit } from "@/components/text-size";
 import { DEFAULT_LANG } from "@/lib/i18n/config";
 
-const heading = Tiro_Devanagari_Hindi({ subsets: ["devanagari", "latin"], weight: "400", variable: "--font-heading", display: "swap" });
+const heading = Baloo_2({ subsets: ["devanagari", "latin"], weight: ["500", "700"], variable: "--font-heading", display: "swap" });
 const body = Mukta({ subsets: ["devanagari", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-body", display: "swap" });
 
 export const metadata: Metadata = {
@@ -20,7 +20,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#7A1F1F",
+  themeColor: "#FFFBF5",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

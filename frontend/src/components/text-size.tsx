@@ -33,5 +33,5 @@ export function TextSizeToggle({ label }: { label: string }) {
     try { localStorage.setItem(KEY, next); } catch { /* private mode: still apply for this visit */ }
     apply(next);
   }
-  return <button type="button" onClick={cycle} aria-label={label} title={label} className="grid size-11 shrink-0 place-items-center rounded-full border border-gold bg-transparent text-lg font-bold text-white">A+</button>;
+  return <button type="button" onClick={cycle} aria-label={label} title={label} className="ap-btn">A+</button>;
 }

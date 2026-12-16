@@ -116,7 +116,7 @@ function Runner({ lang, quizId, title, endsAt, participant, questions }: Props) 
   }, [timeUp]);
 
   const warning = remaining === null ? "" : remaining <= 0 ? t(lang, "take.timeUp") : remaining <= 60 ? t(lang, "take.warn1") : remaining <= 300 ? t(lang, "take.warn5") : "";
-  const timer = remaining !== null && <div className={`flex items-center gap-1.5 rounded-full border-2 bg-white px-3 py-1.5 text-lg font-bold ${remaining <= 300 ? "border-jred text-jred" : "border-gold"}`}>
+  const timer = remaining !== null && <div className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-base font-bold ${remaining <= 300 ? "bg-[#FDECEA] text-jred" : "bg-[#E7F5EC] text-[#11602F]"}`}>
     <ClockIcon size={22} /><span>{clock(remaining)} <span className="text-base font-semibold">{lang === "hi" ? "शेष" : t(lang, "take.remaining")}</span></span>
   </div>;
   const live = <p className={warning ? "err" : "sr-only"} role="status" aria-live="polite">{warning}{timeUp ? ` ${t(lang, "take.timeUpHint")}` : ""}</p>;
@@ -128,7 +128,7 @@ function Runner({ lang, quizId, title, endsAt, participant, questions }: Props) 
     return <>
       <div>
         <div className="flex items-center justify-between gap-2">
-          <h1 ref={heading} tabIndex={-1} className="!text-xl !font-bold !text-ink outline-none" style={{ fontFamily: "var(--font-body)" }}>
+          <h1 ref={heading} tabIndex={-1} className="!text-xl outline-none">
             <span className="bi-hi">{t(lang, "take.question")} {stage.index + 1} / {total}</span>
             {lang === "hi" && <span className="bi-en">Question {stage.index + 1} of {total}</span>}
           </h1>
@@ -137,14 +137,14 @@ function Runner({ lang, quizId, title, endsAt, participant, questions }: Props) 
         <div className="bar mt-2.5" role="progressbar" aria-valuenow={stage.index + 1} aria-valuemin={1} aria-valuemax={total} aria-label={`${stage.index + 1} / ${total}`}><i style={{ width: `${((stage.index + 1) / total) * 100}%` }} /></div>
       </div>
       {live}
-      <p className="m-0 text-[1.375rem] leading-relaxed text-ink [font-family:var(--font-heading)]" id="question-text">{question.text}</p>
+      <p className="m-0 text-[1.625rem] font-bold leading-snug text-maroon [font-family:var(--font-heading)]" id="question-text">{question.text}</p>
       <div className="flex flex-col gap-3" role="group" aria-labelledby="question-text">
         {question.options.map((option, i) => {
           const selected = answers[question.id] === option.id;
           return <button key={option.id} type="button" className="opt" aria-pressed={selected} onClick={() => choose(question.id, option.id, stage.index)}>
             <span className="ltr" aria-hidden="true">{lang === "hi" ? (LETTERS[i] ?? option.key) : option.key}</span>
             <span className="flex-1">{option.text}</span>
-            {selected && <span className="inline-flex text-maroon"><CheckIcon size={28} /></span>}
+            {selected && <span className="inline-grid size-8 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#C2410C,#BE123C)] text-white"><CheckIcon size={20} /></span>}
           </button>;
         })}
       </div>
@@ -168,7 +168,7 @@ function Runner({ lang, quizId, title, endsAt, participant, questions }: Props) 
         {questions.map((q, i) => {
           const done = Boolean(answers[q.id]);
           return <li key={q.id}><button type="button" onClick={() => go({ kind: "question", index: i })} className={`row w-full cursor-pointer text-left ${done ? "" : "!border-jred !border-2"}`} style={{ minHeight: "3.5rem" }}>
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-cream font-bold text-maroon">{i + 1}</span>
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#FDEBDD] font-bold text-maroon">{i + 1}</span>
             <span className="min-w-0 flex-1 truncate">{q.text}</span>
             <span className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-base ${done ? "ok" : "bad"}`}>{done ? <CheckIcon size={20} /> : null}{done ? t(lang, "take.answered") : t(lang, "take.unanswered")}</span>
           </button></li>;
