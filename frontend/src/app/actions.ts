@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { LANG_COOKIE, normalizeLang } from "@/lib/i18n";
+import { LANG_COOKIE, getLang, normalizeLang } from "@/lib/i18n";
+import { ts } from "@/lib/i18n/staff";
 import { normalizeIndianMobile } from "@/lib/format";
 
 export type ActionState = { error?: string };
@@ -35,153 +36,18 @@ async function getAccessToken() {
   return session.access_token;
 }
 
-async function getAdminAccessToken() {
-  const token = await getAccessToken();
-  const response = await fetch(`${getApiBase()}/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/teacher?access=denied");
-  const profile = await response.json() as { data?: { role?: string } };
-  if (profile.data?.role !== "super_admin") redirect("/teacher?access=denied");
-  return token;
-}
-
-export async function createTeacher(_previous: FeedbackState, formData: FormData): Promise<FeedbackState> {
-  const token = await getAdminAccessToken();
-  const full_name = String(formData.get("full_name") ?? "").trim();
-  const email = String(formData.get("email") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
-  if (!full_name || !email || password.length < 8) return { error: "Enter a name, valid email, and password of at least 8 characters." };
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/admin/teachers`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name, email, password }),
-      cache: "no-store",
-    });
-  } catch {
-    return { error: "The API is unavailable. The teacher account was not created." };
-  }
-  if (response.status === 409) return { error: "That email may already have an account. Check it and try again." };
-  if (!response.ok) return { error: response.status === 503 ? "Teacher account management is not configured on the backend." : "Could not create the teacher account. Please try again." };
-  revalidatePath("/admin/classrooms");
-  return { success: "Teacher account created. Share the sign-in email and password privately." };
-}
-
-export async function resetTeacherPassword(_previous: FeedbackState, formData: FormData): Promise<FeedbackState> {
-  const token = await getAdminAccessToken();
-  const teacherId = String(formData.get("teacher_id") ?? "");
-  const password = String(formData.get("password") ?? "");
-  if (!teacherId || password.length < 8) return { error: "Use a password of at least 8 characters." };
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/admin/users/${teacherId}/password`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-      cache: "no-store",
-    });
-  } catch {
-    return { error: "The API is unavailable. The password was not changed." };
-  }
-  if (!response.ok) return { error: "Could not reset this teacher's password. Please try again." };
-  revalidatePath("/admin/classrooms");
-  return { success: "Password reset. Share the new password privately." };
-}
-
 export async function changeOwnPassword(_previous: FeedbackState, formData: FormData): Promise<FeedbackState> {
   const password = String(formData.get("password") ?? "");
   const confirmation = String(formData.get("confirm_password") ?? "");
-  if (password.length < 8) return { error: "Choose a password of at least 8 characters." };
-  if (password !== confirmation) return { error: "The passwords do not match." };
+  const lang = await getLang();
+  if (password.length < 8) return { error: ts(lang, "pwShort") };
+  if (password !== confirmation) return { error: ts(lang, "pwMismatch") };
   const supabase = await createSupabaseServerClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) redirect("/login");
   const { error } = await supabase.auth.updateUser({ password });
   if (error) return { error: error.message };
-  return { success: "Your password has been updated." };
-}
-
-export async function createClassroom(formData: FormData): Promise<void> {
-  const token = await getAdminAccessToken();
-  const response = await fetch(`${getApiBase()}/admin/classrooms`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: String(formData.get("name") ?? "").trim(),
-      description: String(formData.get("description") ?? "").trim() || null,
-      academic_session: String(formData.get("academic_session") ?? "").trim() || null,
-      display_order: Number(formData.get("display_order") ?? 0),
-    }),
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/admin/classrooms?error=create");
-  revalidatePath("/admin/classrooms");
-  redirect("/admin/classrooms?saved=1");
-}
-
-export async function assignClassroomTeacher(formData: FormData): Promise<void> {
-  const token = await getAdminAccessToken();
-  const classroomId = String(formData.get("classroom_id") ?? "");
-  const teacherId = String(formData.get("teacher_id") ?? "");
-  const response = await fetch(`${getApiBase()}/admin/classrooms/${classroomId}/teachers`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ teacher_id: teacherId }),
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/admin/classrooms?error=assign");
-  revalidatePath("/admin/classrooms");
-  redirect("/admin/classrooms?saved=1");
-}
-
-export async function revokeClassroomTeacher(formData: FormData): Promise<void> {
-  const token = await getAdminAccessToken();
-  const classroomId = String(formData.get("classroom_id") ?? "");
-  const teacherId = String(formData.get("teacher_id") ?? "");
-  const response = await fetch(`${getApiBase()}/admin/classrooms/${classroomId}/teachers/${teacherId}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/admin/classrooms?error=revoke");
-  revalidatePath("/admin/classrooms");
-  redirect("/admin/classrooms?saved=1");
-}
-
-export async function archiveClassroom(formData: FormData): Promise<void> {
-  const token = await getAdminAccessToken();
-  const classroomId = String(formData.get("classroom_id") ?? "");
-  const response = await fetch(`${getApiBase()}/admin/classrooms/${classroomId}`, {
-    method: "PATCH",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ status: "archived" }),
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/admin/classrooms?error=archive");
-  revalidatePath("/admin/classrooms");
-  redirect("/admin/classrooms?saved=1");
-}
-
-export async function updateClassroom(formData: FormData): Promise<void> {
-  const token = await getAdminAccessToken();
-  const classroomId = String(formData.get("classroom_id") ?? "");
-  const response = await fetch(`${getApiBase()}/admin/classrooms/${classroomId}`, {
-    method: "PATCH",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: String(formData.get("name") ?? "").trim(),
-      description: String(formData.get("description") ?? "").trim() || null,
-      academic_session: String(formData.get("academic_session") ?? "").trim() || null,
-      display_order: Number(formData.get("display_order") ?? 0),
-    }),
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/admin/classrooms?error=update");
-  revalidatePath("/admin/classrooms");
-  redirect("/admin/classrooms?saved=1");
+  return { success: ts(lang, "pwDone") };
 }
 
 function getApiBase() {
@@ -189,8 +55,9 @@ function getApiBase() {
 }
 
 export async function extractSourceText(_previous: TextExtractionState, formData: FormData): Promise<TextExtractionState> {
+  const lang = await getLang();
   const imageDataUrl = String(formData.get("image_data_url") ?? "");
-  if (!imageDataUrl.startsWith("data:image/")) return { error: "Choose a photo to scan." };
+  if (!imageDataUrl.startsWith("data:image/")) return { error: ts(lang, "choosePhoto") };
   const token = await getAccessToken();
   try {
     const response = await fetch(`${getApiBase()}/quizzes/extract-text`, {
@@ -199,11 +66,11 @@ export async function extractSourceText(_previous: TextExtractionState, formData
       body: JSON.stringify({ image_data_url: imageDataUrl }),
       cache: "no-store",
     });
-    if (!response.ok) return { error: response.status === 503 ? "Text extraction is not configured. Ask the administrator to set OCR model credentials." : "Could not read this photo. Try a clearer crop." };
+    if (!response.ok) return { error: response.status === 503 ? ts(lang, "ocrNotConfigured") : ts(lang, "ocrFailed") };
     const result = await response.json() as { text?: string };
-    return result.text?.trim() ? { text: result.text.trim() } : { error: "No readable text found. Try a closer, clearer crop." };
+    return result.text?.trim() ? { text: result.text.trim() } : { error: ts(lang, "ocrEmpty") };
   } catch {
-    return { error: "The API is unavailable. Your photo was not processed." };
+    return { error: ts(lang, "apiDown") };
   }
 }
 
@@ -224,7 +91,7 @@ export async function signIn(_previous: ActionState, formData: FormData): Promis
       });
       if (profileResponse.ok) {
         const profile = await profileResponse.json() as { data?: { role?: string } };
-        if (profile.data?.role === "super_admin") destination = "/admin/classrooms";
+        if (profile.data?.role === "super_admin") destination = "/admin";
       }
     } catch {
       // Supabase sign-in can still succeed while the API is being started.
@@ -242,286 +109,10 @@ export async function signOut() {
   redirect("/login");
 }
 
-function quizDetailsFromForm(formData: FormData) {
-  const startsAt = String(formData.get("starts_at") ?? "");
-  const duration = Number(formData.get("duration_minutes"));
-  return {
-    classroom_id: String(formData.get("classroom_id") ?? "") || null,
-    starts_at: startsAt ? new Date(`${startsAt}:00+05:30`).toISOString() : null,
-    duration_minutes: Number.isInteger(duration) && duration > 0 ? duration : null,
-  };
-}
-
 export async function setLanguage(formData: FormData): Promise<void> {
   const lang = normalizeLang(String(formData.get("lang") ?? ""));
   (await cookies()).set(LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
   revalidatePath("/", "layout");
-}
-
-export async function createQuizDraft(_previous: ActionState, formData: FormData): Promise<ActionState> {
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: String(formData.get("title") ?? "").trim(),
-        description: String(formData.get("description") ?? "").trim() || null,
-        language: String(formData.get("language") ?? "hi"),
-        chapter: String(formData.get("chapter") ?? "").trim() || null,
-        ...quizDetailsFromForm(formData),
-      }),
-      cache: "no-store",
-    });
-  } catch {
-    return { error: "The API is unavailable. Start the FastAPI server and try again." };
-  }
-  if (!response.ok) {
-    if (response.status === 403) return { error: "You are not assigned to that class. Choose another class or Public." };
-    if (response.status === 401) return { error: "Your teacher profile is not active yet. Ask an administrator to provision your account." };
-    if (response.status === 422) return { error: "Add a title, choose English or Hindi, and check the class and duration." };
-    return { error: "We could not save this draft. Please try again." };
-  }
-  const result = await response.json() as { data: { id: string } };
-  redirect(`/teacher/quizzes/${result.data.id}`);
-}
-
-export async function updateQuizDetails(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  if (!quizId || !Number.isInteger(quizVersion) || quizVersion < 1) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}`, {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ version: quizVersion, ...quizDetailsFromForm(formData) }),
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=details`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=details`);
-  revalidatePath(`/teacher/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?saved=details`);
-}
-
-export async function startQuizNow(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  if (!quizId) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}/start`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=start`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=start`);
-  revalidatePath("/");
-  revalidatePath(`/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?started=1`);
-}
-
-export async function saveQuestionDraft(_previous: ActionState, formData: FormData): Promise<ActionState> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const questionId = String(formData.get("question_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  if (!quizId) return { error: "Quiz ID is missing. Return to your library and open the draft again." };
-  if (!Number.isInteger(quizVersion) || quizVersion < 1) return { error: "Reload this quiz before saving changes." };
-  const token = await getAccessToken();
-  const options = ["A", "B", "C", "D"].map((key) => ({
-    key,
-    text: String(formData.get(`option_${key}`) ?? "").trim(),
-    is_correct: String(formData.get("correct_option") ?? "A") === key,
-  }));
-
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}${questionId ? `/questions/${questionId}` : `/quizzes/${quizId}/questions`}`, {
-      method: questionId ? "PATCH" : "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        quiz_version: quizVersion,
-        source_id: String(formData.get("source_id") ?? ""),
-        question_text: String(formData.get("question_text") ?? "").trim(),
-        explanation: String(formData.get("explanation") ?? "").trim() || null,
-        options,
-      }),
-      cache: "no-store",
-    });
-  } catch {
-    return { error: "The API is unavailable. Your question has not been saved." };
-  }
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) return { error: "You do not have permission to change this quiz." };
-    if (response.status === 404) return { error: "This quiz or question could not be found." };
-    if (response.status === 409) return { error: "This draft changed in another tab or is no longer editable. Reload and try again." };
-    if (response.status === 422) return { error: "Enter a question and all four answer options." };
-    return { error: "We could not save this question. Please try again." };
-  }
-  redirect(`/teacher/quizzes/${quizId}?saved=1`);
-}
-
-export async function generateQuestionsDraft(_previous: ActionState, formData: FormData): Promise<ActionState> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  const sourceId = String(formData.get("source_id") ?? "");
-  const count = Number(formData.get("count") ?? 5);
-  if (!quizId || !sourceId || !Number.isInteger(quizVersion) || quizVersion < 1) return { error: "Reload this quiz and select a saved source." };
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}/generate-questions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ quiz_version: quizVersion, source_id: sourceId, count }),
-      cache: "no-store",
-    });
-  } catch {
-    return { error: "The API is unavailable. No questions were generated." };
-  }
-  if (!response.ok) {
-    if (response.status === 503) return { error: "AI generation is not configured. Ask the administrator to set the backend AI key." };
-    if (response.status === 409) return { error: "This draft changed in another tab. Reload and try again." };
-    if (response.status === 502) return { error: "AI generation failed. Please try again." };
-    return { error: "Could not generate questions. Check the source and try again." };
-  }
-  revalidatePath(`/teacher/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?generated=${count}`);
-}
-
-export async function deleteQuestionDraft(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const questionId = String(formData.get("question_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  if (!quizId || !questionId || !Number.isInteger(quizVersion) || quizVersion < 1) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/questions/${questionId}?version=${quizVersion}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=delete`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=delete`);
-  redirect(`/teacher/quizzes/${quizId}?deleted=1`);
-}
-
-export async function deleteQuiz(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  if (!quizId) redirect("/teacher/quizzes");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-  } catch {
-    redirect("/teacher/quizzes?error=delete");
-  }
-  if (!response.ok) redirect("/teacher/quizzes?error=delete");
-  revalidatePath("/teacher/quizzes");
-  revalidatePath(`/teacher/quizzes/${quizId}`);
-  revalidatePath("/");
-  redirect("/teacher/quizzes?deleted=1");
-}
-
-export async function saveTextSource(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  if (!quizId || !Number.isInteger(quizVersion) || quizVersion < 1) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}/sources/text`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        quiz_version: quizVersion,
-        label: String(formData.get("label") ?? "").trim(),
-        text: String(formData.get("text") ?? "").trim(),
-      }),
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=source`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=source`);
-  revalidatePath(`/teacher/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?source=added`);
-}
-
-export async function deleteTextSource(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const sourceId = String(formData.get("source_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  if (!quizId || !sourceId || !Number.isInteger(quizVersion) || quizVersion < 1) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/sources/${sourceId}?version=${quizVersion}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=source`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=source`);
-  revalidatePath(`/teacher/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?source=deleted`);
-}
-
-export async function publishQuiz(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  const quizVersion = Number(formData.get("quiz_version"));
-  if (!quizId || !Number.isInteger(quizVersion) || quizVersion < 1) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}/publish`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ quiz_version: quizVersion }),
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=publish`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=publish`);
-  revalidatePath(`/teacher/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?published=1`);
-}
-
-export async function endQuiz(formData: FormData): Promise<void> {
-  const quizId = String(formData.get("quiz_id") ?? "");
-  if (!quizId) redirect("/teacher");
-  const token = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/quizzes/${quizId}/end`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-  } catch {
-    redirect(`/teacher/quizzes/${quizId}?error=end`);
-  }
-  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=end`);
-  revalidatePath("/");
-  revalidatePath(`/quizzes/${quizId}`);
-  redirect(`/teacher/quizzes/${quizId}?ended=1`);
 }
 
 export async function createGuestSession(formData: FormData): Promise<void> {
