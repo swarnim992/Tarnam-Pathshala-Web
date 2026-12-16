@@ -47,6 +47,9 @@ class QuizRead(BaseModel):
     duration_minutes: int | None = None
     ends_at: datetime | None = None
     ended_at: datetime | None
+    participant_count: int = 0
+    owner_id: UUID | None = None
+    owner_name: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -164,3 +167,8 @@ class QuizVersionEnvelope(BaseModel):
 class QuizVersionListEnvelope(BaseModel):
     data: list[QuizVersionRead]
     meta: dict[str, str | int] = Field(default_factory=dict)
+
+
+class SuggestTitleResponse(BaseModel):
+    title: str
+    source: Literal["ai", "fallback"]

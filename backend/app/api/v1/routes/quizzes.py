@@ -15,6 +15,7 @@ from app.models.user import (
     Question,
     QuestionOption,
     Quiz,
+    QuizAttempt,
     QuizSource,
     QuizVersion,
     QuizVersionOption,
@@ -31,6 +32,7 @@ from app.schemas.quiz import (
     QuestionRead,
     QuizCreate,
     QuizEnvelope,
+    SuggestTitleResponse,
     QuizListEnvelope,
     QuizPatch,
     QuizRead,
@@ -44,7 +46,7 @@ from app.schemas.quiz import (
     SourceTextCreate,
 )
 from app.services.quiz_timing import quiz_closes_at, quiz_state
-from app.services.quiz_generation import QuizGenerationError, generate_questions
+from app.services.quiz_generation import QuizGenerationError, fallback_title, generate_questions, suggest_title
 from app.services.text_extraction import TextExtractionError, extract_text_from_image
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
@@ -96,11 +98,33 @@ def serialize_quiz(quiz: Quiz) -> QuizRead:
     read = QuizRead.model_validate(quiz)
     published_at = quiz.current_version.published_at if quiz.current_version is not None else None
     read.classroom_name = quiz.classroom.name if quiz.classroom is not None else None
+    read.owner_id = quiz.owner_teacher_id
+    read.owner_name = quiz.owner.full_name if quiz.owner is not None else None
     if quiz.status == "draft":
         read.state = "draft"
     else:
         read.state = quiz_state(quiz, published_at, datetime.now(timezone.utc))
         read.ends_at = quiz_closes_at(quiz, published_at)
+    return read
+
+
+def attach_participant_counts(db: Session, reads: list[QuizRead]) -> None:
+    if not reads:
+        return
+    counts = dict(
+        db.execute(
+            select(QuizAttempt.quiz_id, func.count(QuizAttempt.id))
+            .where(QuizAttempt.quiz_id.in_([item.id for item in reads]))
+            .group_by(QuizAttempt.quiz_id)
+        ).all()
+    )
+    for item in reads:
+        item.participant_count = counts.get(item.id, 0)
+
+
+def serialize_quiz_with_counts(db: Session, quiz: Quiz) -> QuizRead:
+    read = serialize_quiz(quiz)
+    attach_participant_counts(db, [read])
     return read
 
 
@@ -136,19 +160,27 @@ def create_quiz(
 def list_quizzes(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    scope: str = Query(default="mine", pattern="^(mine|all)$"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> QuizListEnvelope:
+    """`scope=mine` (default) lists the caller's own quizzes; `scope=all` is for super admins."""
+    if scope == "all" and user.role != "super_admin":
+        raise HTTPException(status_code=403, detail="Administrator access is required.")
     statement = visible_quiz_statement(user)
+    if scope == "mine":
+        statement = statement.where(Quiz.owner_teacher_id == user.id)
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     items = db.scalars(
-        statement.options(selectinload(Quiz.classroom), selectinload(Quiz.current_version))
+        statement.options(selectinload(Quiz.classroom), selectinload(Quiz.current_version), selectinload(Quiz.owner))
         .order_by(Quiz.updated_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    reads = [serialize_quiz(quiz) for quiz in items]
+    attach_participant_counts(db, reads)
     return QuizListEnvelope(
-        data=[serialize_quiz(quiz) for quiz in items],
+        data=reads,
         meta=PaginationMeta(page=page, page_size=page_size, total=total),
     )
 
@@ -172,7 +204,7 @@ def read_quiz(
     user: User = Depends(get_current_user),
 ) -> QuizEnvelope:
     quiz = get_visible_quiz(db, user, quiz_id)
-    return QuizEnvelope(data=serialize_quiz(quiz))
+    return QuizEnvelope(data=serialize_quiz_with_counts(db, quiz))
 
 
 @router.patch("/{quiz_id}", response_model=QuizEnvelope)
@@ -400,6 +432,80 @@ def publish_quiz(
     db.commit()
     db.refresh(version)
     return QuizVersionEnvelope(data=serialize_version(version))
+
+
+@router.post("/{quiz_id}/duplicate", response_model=QuizEnvelope, status_code=status.HTTP_201_CREATED)
+def duplicate_quiz(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    """Copy a quiz (any state) into a new draft owned by the caller: metadata, sources, questions and options.
+
+    Timing is not copied. The class tag is kept only when the caller may still use it.
+    """
+    original = get_visible_quiz(db, user, quiz_id)
+    classroom_id = original.classroom_id
+    if classroom_id is not None:
+        try:
+            validate_class_tag(db, user, classroom_id)
+        except HTTPException:
+            classroom_id = None
+    copy = Quiz(
+        owner_teacher_id=user.id,
+        title=original.title,
+        description=original.description,
+        language=original.language,
+        chapter=original.chapter,
+        classroom_id=classroom_id,
+    )
+    source_map: dict[UUID, QuizSource] = {}
+    for source in original.sources:
+        new_source = QuizSource(source_type=source.source_type, label=source.label, extracted_text=source.extracted_text)
+        source_map[source.id] = new_source
+        copy.sources.append(new_source)
+    for question in original.questions:
+        copy.questions.append(
+            Question(
+                position=question.position,
+                question_text=question.question_text,
+                explanation=question.explanation,
+                options=[
+                    QuestionOption(
+                        option_key=option.option_key,
+                        option_text=option.option_text,
+                        is_correct=option.is_correct,
+                        display_order=option.display_order,
+                    )
+                    for option in question.options
+                ],
+            )
+        )
+    db.add(copy)
+    db.flush()
+    for question, original_question in zip(copy.questions, original.questions):
+        if original_question.source_id in source_map:
+            question.source_id = source_map[original_question.source_id].id
+    db.commit()
+    db.refresh(copy)
+    return QuizEnvelope(data=serialize_quiz_with_counts(db, copy))
+
+
+@router.post("/{quiz_id}/suggest-title", response_model=SuggestTitleResponse)
+def suggest_quiz_title(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> SuggestTitleResponse:
+    """Suggest a short Hindi title from the quiz's source text. Never fails: falls back to the first words."""
+    quiz = get_visible_quiz(db, user, quiz_id)
+    text = "\n".join(source.extracted_text for source in quiz.sources)[:6000]
+    if not text.strip():
+        raise HTTPException(status_code=409, detail="Add some source text first.")
+    try:
+        return SuggestTitleResponse(title=suggest_title(text, quiz.language), source="ai")
+    except QuizGenerationError:
+        return SuggestTitleResponse(title=fallback_title(text), source="fallback")
 
 
 @router.post("/{quiz_id}/end", response_model=QuizEnvelope)

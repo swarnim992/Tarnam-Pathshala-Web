@@ -3,6 +3,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -45,6 +46,22 @@ class TeacherRead(BaseModel):
     full_name: str
     email: str
     role: str = "teacher"
+
+
+class AdminUserRead(BaseModel):
+    id: UUID
+    full_name: str
+    email: str | None
+    role: str
+    status: str
+
+
+class AdminUserListEnvelope(BaseModel):
+    data: list[AdminUserRead]
+
+
+class AdminUserStatusPatch(BaseModel):
+    status: str = Field(pattern="^(active|inactive)$")
 
 
 class TeacherEnvelope(BaseModel):
@@ -135,3 +152,46 @@ def reset_teacher_password(
         raise HTTPException(status_code=502, detail="Supabase could not update the teacher password.")
     db.add(AuditLog(actor_user_id=user.id, action="teacher_password_reset", target_type="user", target_id=teacher.id))
     db.commit()
+
+
+@router.get("/teachers", response_model=AdminUserListEnvelope)
+def list_teachers(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> AdminUserListEnvelope:
+    """All teacher and super-admin accounts, including deactivated ones."""
+    require_admin(user)
+    users = db.scalars(select(User).where(User.role.in_({"teacher", "super_admin"})).order_by(User.full_name)).all()
+    return AdminUserListEnvelope(
+        data=[AdminUserRead(id=u.id, full_name=u.full_name, email=u.email, role=u.role, status=u.status) for u in users]
+    )
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserRead)
+def set_user_status(
+    user_id: UUID,
+    payload: AdminUserStatusPatch,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> AdminUserRead:
+    """Deactivate or reactivate a teacher/admin. The last active super admin cannot be deactivated."""
+    require_admin(user)
+    target = db.get(User, user_id)
+    if target is None or target.role not in {"teacher", "super_admin"}:
+        raise HTTPException(status_code=404, detail="Teacher not found.")
+    if payload.status == "inactive" and target.status == "active" and target.role == "super_admin":
+        active_admins = db.scalars(
+            select(User.id).where(User.role == "super_admin", User.status == "active").with_for_update()
+        ).all()
+        if len(active_admins) <= 1:
+            raise HTTPException(status_code=409, detail="The last active administrator cannot be deactivated.")
+    if target.status != payload.status:
+        target.status = payload.status
+        db.add(
+            AuditLog(
+                actor_user_id=user.id,
+                action="user_deactivated" if payload.status == "inactive" else "user_reactivated",
+                target_type="user",
+                target_id=target.id,
+            )
+        )
+        db.commit()
+        db.refresh(target)
+    return AdminUserRead(id=target.id, full_name=target.full_name, email=target.email, role=target.role, status=target.status)
