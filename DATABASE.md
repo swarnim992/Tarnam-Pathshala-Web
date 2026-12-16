@@ -8,7 +8,9 @@ The schema below is a logical baseline. Refine types and constraints
 during implementation, but preserve the security and lifecycle rules.
 For the current implemented tables and migration head, see [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md); some logical entities below are planned but do not exist in the database yet.
 
-**Current MVP schema delta:** migration `0008_public_quiz_attempts` adds `quizzes.starts_at` and `quizzes.ended_at`, plus `quiz_attempts` and `student_answers`. An attempt references its participant and quiz (unique `(participant_id, quiz_id)`) as well as the immutable `quiz_version_id`; this enforces one attempt per profile per quiz even if a later quiz version is created. The participant session is unverified because OTP is off; duplicate phone values are expected and allowed. The room-based tables described later in this logical target are not present yet.
+**Current MVP schema delta:** migration `0008_public_quiz_attempts` adds `quizzes.starts_at` and `quizzes.ended_at`, plus `quiz_attempts` and `student_answers`. An attempt references its participant and quiz (unique `(participant_id, quiz_id)`) as well as the immutable `quiz_version_id`; this enforces one attempt per profile per quiz even if a later quiz version is created. The participant session is unverified; duplicate phone values are expected and allowed. 
+
+**Migration `0010_class_tags_timing`:** adds `quizzes.classroom_id` (nullable FK to `classrooms`, `ON DELETE SET NULL`; null = public) and `quizzes.duration_minutes` (nullable). Drops `classroom_memberships`, the `participants` columns `mobile_verified_at`, `auth_user_id`, `claim_code_hash`, `claim_code_expires_at`, `claimed_at` and their indexes, and deletes roster-only placeholder participants (no mobile number, no session, no attempt). Quiz, attempt, answer and guest participant data are untouched. Quiz versions do not snapshot the class or duration; the class tag and timing live on `quizzes` (status is computed from `starts_at`, `duration_minutes`, `ended_at` and the current version's `published_at`). The room-based tables described later in this logical target are not present yet.
 
 ## 1. users
 
@@ -34,22 +36,13 @@ changes occur through audited backend operations.
   -------------------- ---------------------- --------------------------------------
   id                   uuid PK                Internal student ID
   full_name            text                   Required
-  mobile_e164          text nullable          Normalized phone, added only through the verified identity flow
-  mobile_verified_at   timestamptz nullable   Null if not verified
-  auth_user_id         uuid nullable          Supabase Auth ID linked after verified phone OTP
-  claim_code_hash      text nullable          One-time admin enrollment code hash
-  claim_code_expires_at timestamptz nullable  Enrollment code expiry
-  claimed_at           timestamptz nullable   When a roster profile was claimed
+  mobile_e164          text nullable          Normalized phone, unverified, not unique
   status               text                   `active`, `suspended`, `deactivated`
   created_at           timestamptz            
   updated_at           timestamptz            
   last_seen_at         timestamptz nullable   
 
-Constraint: the partial unique index applies only to active verified profiles. Current public MVP participants are unverified, so duplicate mobile values are allowed. Never store mobile numbers in logs or expose them in public responses.
-
-Admin-created classroom roster-only entries may have no phone number and
-are not authenticated student profiles. They cannot access sessions or
-results until a verified identity flow links them.
+Mobile numbers are unverified and may repeat. Never store mobile numbers in logs or expose them in public responses.
 
 ## 3. participant_sessions
 
@@ -101,25 +94,13 @@ Many-to-many teacher assignment.
 
 Composite PK `(classroom_id, teacher_id)` or surrogate ID with unique constraint. A teacher may be assigned to multiple classrooms.
 
-## 6. classroom_memberships
+## 6. classroom_memberships (removed)
 
-Many-to-many student enrollment. Membership is independent of quiz participation.
+Roster membership was removed in migration `0010`. A quiz is tagged with at most one class through `quizzes.classroom_id`.
 
-| Column | Type | Notes |
-|---|---|---|
-| id | uuid PK | |
-| classroom_id | uuid FK classrooms.id | |
-| participant_id | uuid FK participants.id | |
-| status | text | `active`, `ended`, `transferred` |
-| assigned_by | uuid FK users.id | Admin/authorized teacher |
-| joined_at | timestamptz | |
-| ended_at | timestamptz nullable | |
+## 7. quiz_classrooms (not implemented)
 
-Use a partial unique index to prevent more than one active membership for the same `(classroom_id, participant_id)`. Do not delete old membership rows when moving students; end the old membership and create a new one.
-
-## 7. quiz_classrooms
-
-Allows a reusable quiz to be targeted to multiple classrooms.
+Planned alternative to the single `quizzes.classroom_id` tag, for targeting one quiz at several classes.
 
 | Column | Type | Notes |
 |---|---|---|

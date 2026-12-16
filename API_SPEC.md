@@ -6,17 +6,22 @@ Base path: `/api/v1`
 
 ## Current public quiz MVP endpoints
 
-The current public flow supersedes the room-code/OTP join flow described in the future-facing sections below. All published quizzes are discoverable. Student OTP claim/login endpoints are disabled unless backend setting `STUDENT_OTP_ENABLED=true`.
+The current public flow supersedes the room-code/OTP join flow described in the future-facing sections below. All published quizzes are discoverable. There are no student OTP, claim-code or roster endpoints; classes are tags on quizzes.
 
-- `GET /public/quizzes?status=all|active|upcoming|past&search=&page=1&page_size=12` — public filtered and paginated listing, active/upcoming/past by default order.
+- `GET /public/quizzes?status=all|active|upcoming|past&search=&classroom_id=<uuid>|public&page=1&page_size=12` — public filtered and paginated listing, active/upcoming/past by default order. Each item has `classroom_id`/`classroom_name` (null = public), `duration_minutes`, `ends_at`. `classroom_id=public` returns quizzes with no class.
+- `GET /public/classrooms` — active classes `{ data: [{ id, name }] }` for filter chips.
 - `GET /public/quizzes/{quiz_id}` — public quiz metadata only.
-- `GET /public/quizzes/{quiz_id}/questions` — active quiz questions/options; requires an opaque participant session and never returns answer keys.
+- `GET /public/quizzes/{quiz_id}/questions` — questions/options of an active or past quiz. Answer keys and explanations are included only once the quiz is past.
 - `GET /public/quizzes/{quiz_id}/leaderboard` — top 100, sorted by score then submission time; returns full name and score, never mobile number.
-- `GET /public/quizzes/{quiz_id}/my-attempt` — current participant's result, using their opaque session.
+- `GET /public/quizzes/{quiz_id}/my-attempt` — current participant's result, using their opaque session. Review items carry `is_correct`/`explanation` only when `answers_released` is true (quiz past).
 - `POST /students/guest-session` — `{ "full_name": "A Student", "mobile_number": "..." }`; creates an unverified profile and returns a raw session token only to the trusted Next.js server.
-- `POST /public/quizzes/{quiz_id}/attempts` — requires the opaque participant session; accepts `{ "answers": [{ "question_id": "uuid", "option_id": "uuid-or-null" }] }`; scores on the server and rejects a second attempt for the same participant profile and quiz.
+- `POST /public/quizzes/{quiz_id}/attempts` — requires the opaque participant session; accepts `{ "answers": [{ "question_id": "uuid", "option_id": "uuid-or-null" }] }`; scores on the server and rejects a second attempt for the same participant profile and quiz and any attempt after the quiz has closed (409).
 - `GET /public/attempts/{attempt_id}` — own result only, requires the opaque participant session.
 - `POST /quizzes/{quiz_id}/end` — owner or super-admin closes an active quiz; it remains visible as past.
+- `POST /quizzes/{quiz_id}/start` — owner or super-admin opens a scheduled (upcoming) quiz early; a duration counts from that moment.
+- `POST /quizzes`, `PATCH /quizzes/{quiz_id}` accept `classroom_id` (null = public; 403 if a teacher is not assigned to the class, 422 if it is unknown/archived) and `duration_minutes` (1 to 20160). Responses include `classroom_name`, computed `state` (`draft|upcoming|active|past`) and `ends_at`.
+
+Timing is computed on read: a quiz opens at `starts_at` (or publish time), and closes at open time + `duration_minutes` if set, or when ended manually.
 
 There is no public room-code, password, or hidden-quiz workflow in the current MVP. The timed room endpoints below are planned and not yet implemented.
 
@@ -70,30 +75,18 @@ application-managed session needs clearing)
 
 ### Student identity
 
--   `POST /students/claim`
-    -   Requires a Supabase phone-OTP access token after successful verification.
-    -   Request: `{ "claim_code": "one-time-code-from-admin" }`
-    -   Links the verified phone and Supabase user ID to one unclaimed roster record, consumes the code, and returns an opaque session token to the trusted Next.js server action only.
-    -   The Next.js server stores the opaque token in a Secure, HttpOnly, SameSite cookie and never returns it to browser JavaScript.
--   `POST /students/session`
-    -   Requires a Supabase phone-OTP access token for an already-linked student.
-    -   Issues a new opaque student session token.
+-   `POST /students/guest-session` — unverified name/mobile profile; returns an opaque session token to the trusted Next.js server only.
 -   `GET /students/me`
     -   Requires the opaque student session (forwarded server-to-server by Next.js).
     -   Returns the minimal student profile.
 -   `POST /students/logout`
     -   Revokes the current opaque student session.
 
-The API verifies the Supabase JWT and confirms the phone against
-`auth.users.phone_confirmed_at` before claiming or opening a student
-session. Unclaimed roster entries have a single-use, 30-day claim code;
-only its hash is stored. The opaque session token is random, stored only
-as a hash by the API, and kept in a server-only HttpOnly cookie by
-Next.js. Unverified roster records cannot access history or results.
+The opaque session token is random, stored only as a hash by the API, and kept in a server-only HttpOnly cookie by Next.js. Student identity is never verified.
 
 ## 3. Classroom endpoints
 
-All admin classroom management endpoints require `super_admin`. Teacher reads/writes are restricted to assigned classrooms. Students do not need classroom endpoints to join a quiz.
+All admin classroom management endpoints require `super_admin`. Teacher reads/writes are restricted to assigned classrooms. Students do not need classroom endpoints to join a quiz. Classes only tag quizzes; there is no roster or enrollment.
 
 Admin:
 - `POST /admin/classrooms` â€” create classroom/level.
@@ -102,22 +95,11 @@ Admin:
 - `PATCH /admin/classrooms/{classroom_id}` â€” rename, description, display order, status.
 - `POST /admin/classrooms/{classroom_id}/teachers` â€” assign teacher.
 - `DELETE /admin/classrooms/{classroom_id}/teachers/{teacher_id}` â€” revoke assignment.
-- `POST /admin/classrooms/{classroom_id}/students` â€” create a name-only, unverified roster record and enroll it; request `{ "full_name": "A Student" }`. Returns a one-time claim code that must be shared privately; raw code is not stored.
-- `GET /admin/classrooms/{classroom_id}/students` â€” list active roster memberships without student phone numbers.
-- `POST /admin/classrooms/{classroom_id}/students/{participant_id}/end-membership` â€” end membership.
-- `POST /admin/classrooms/{classroom_id}/students/{participant_id}/transfer` â€” move/enroll in another classroom while preserving history.
-- `GET /admin/classrooms/{classroom_id}/analytics` â€” roster, distinct quiz participants, attempts and completion metrics.
+- `GET /admin/classrooms/available-teachers` — active teachers/admins that can be assigned.
 
 Teacher (assigned classrooms only):
 - `GET /teacher/classrooms`
-- `GET /teacher/classrooms/{classroom_id}`
-- `GET /teacher/classrooms/{classroom_id}/students`
-- `GET /teacher/classrooms/{classroom_id}/analytics`
-- `POST /teacher/classrooms/{classroom_id}/students/{participant_id}/request-enrollment` (optional workflow; admin approval may be required).
-
 Student join flow must not ask for classroom ID or classroom selection. The room code resolves the room and its classroom context.
-
-An admin-created name-only roster record is not an authenticated student profile. It cannot access student sessions, attempts or results until a separate verified identity flow links and verifies the student's identity.
 
 ## 4. Teacher endpoints
 

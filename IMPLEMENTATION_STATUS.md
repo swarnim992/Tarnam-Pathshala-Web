@@ -6,16 +6,18 @@ This file records what is implemented in the repository today. The product and a
 
 - The public quiz library is `/`; it lists active, upcoming, and past quizzes, supports title search/status filtering, and paginates results (12 per page).
 - Published quizzes are public; there are no room codes, passwords, or hidden quiz listings.
-- Participants start with a name and mobile number. No OTP is requested. Profiles and sessions are unverified; duplicate mobile numbers are allowed and the number is never shown publicly.
+- Participants start with a name and mobile number. There is no login, OTP or roster: profiles and sessions are unverified, duplicate mobile numbers are allowed and the number is never shown publicly.
 - A random opaque session token is held in an HttpOnly cookie. The API stores its hash in `participant_sessions`.
-- Each participant profile can submit one attempt per quiz. Because OTP is disabled, a person can intentionally switch to another profile/name and submit another attempt; this is an acknowledged MVP limitation, not identity verification.
+- Each participant profile can submit one attempt per quiz. Because identity is not verified, a person can intentionally switch to another profile/name and submit another attempt; this is an acknowledged MVP limitation, not identity verification.
 - Scores are calculated by the API from immutable published answer keys. Public leaderboards show full names and scores only (top 100).
-- OTP claim/login endpoints remain for a future flow but return disabled by default; configure `STUDENT_OTP_ENABLED=true` only when that path is intentionally restored.
-- Published quizzes with a future `starts_at` appear as upcoming. Otherwise they are active until a teacher/admin ends them. Ended quizzes remain public as past quizzes with their leaderboards.
+- Quizzes can carry a **class tag** (e.g. बाल वर्ग, युवा वर्ग, प्रौढ़ वर्ग, साप्ताहिक) or none ("सभी के लिए / Public"). A class is only a label on the quiz; there are no rosters or per-class membership.
+- **Timing** (status is computed on read, no background job): a quiz opens at `starts_at` (upcoming before it) or at publish time; if `duration_minutes` is set it closes automatically at open time + duration; otherwise a teacher ends it with `POST /quizzes/{id}/end`. A scheduled quiz can be opened early with `POST /quizzes/{id}/start` (duration then counts from that moment). Attempts are rejected once the quiz is past. Past quizzes keep their leaderboards.
+- **Answers only after close**: while a quiz is upcoming or active, question, option and attempt-result responses omit `is_correct` and `explanation`. Once it is past, the result and past-question endpoints include correctness and explanations. The score itself is shown immediately.
 
 Implemented public API routes are registered in `backend/app/api/v1/routes/public_quizzes.py` and `students.py`:
 
-- `GET /api/v1/public/quizzes` (`status`, `search`, `page`, `page_size`)
+- `GET /api/v1/public/quizzes` (`status`, `search`, `classroom_id` = a class id or `public`, `page`, `page_size`)
+- `GET /api/v1/public/classrooms` (active classes for filter chips)
 - `GET /api/v1/public/quizzes/{quiz_id}`
 - `GET /api/v1/public/quizzes/{quiz_id}/questions` (active quiz and participant session required)
 - `GET /api/v1/public/quizzes/{quiz_id}/leaderboard`
@@ -23,7 +25,7 @@ Implemented public API routes are registered in `backend/app/api/v1/routes/publi
 - `POST /api/v1/students/guest-session`
 - `POST /api/v1/public/quizzes/{quiz_id}/attempts`
 - `GET /api/v1/public/attempts/{attempt_id}` (own session only)
-- `POST /api/v1/quizzes/{quiz_id}/end` (quiz owner or super-admin)
+- `POST /api/v1/quizzes/{quiz_id}/end` and `POST /api/v1/quizzes/{quiz_id}/start` (quiz owner or super-admin)
 
 ## Implemented
 
@@ -40,7 +42,7 @@ Implemented public API routes are registered in `backend/app/api/v1/routes/publi
 
 ### Quiz drafts, sources, and publishing
 
-- Teachers can create, list, read, and update their own quiz drafts. Super admins have global quiz visibility.
+- Teachers can create, list, read, and update their own quiz drafts, including `classroom_id` (class tag; a teacher may only use a class they are assigned to, a super admin any active class) and `duration_minutes`. Teacher quiz responses include `classroom_id`, `classroom_name`, computed `state` and `ends_at`. Super admins have global quiz visibility.
 - Draft updates and question/source mutations use the quiz `version` to reject stale writes.
 - Teachers can add, edit, and remove four-option multiple-choice questions. A question must reference a saved source in the same quiz and has exactly one correct option.
 - Teachers can save, list, and remove pasted-text sources. Text is stored in PostgreSQL, limited to 100,000 characters per source, and is only accessible through owner-scoped teacher APIs.
@@ -64,49 +66,44 @@ Implemented quiz routes:
 
 Teacher question responses include answer keys for authoring. No student quiz-question endpoint exists yet; student-facing question responses must omit correctness until result release.
 
-### Classroom management and roster enrollment
+### Classes (tags) and teacher assignment
 
-- `/admin/classrooms` provides a responsive super-admin interface to create, edit, archive, and search classrooms; assign/revoke teachers; and enroll/end student roster memberships.
-- Admins can list active classrooms, classroom details, active teachers available for assignment, and active student roster entries.
-- Teachers can list their active assigned classrooms through `GET /api/v1/teacher/classrooms`.
-- Admin roster enrollment creates a name-only participant with a single-use claim code. The code is shown once and expires after 30 days; only its SHA-256 hash is stored.
-- Enrollment and membership-ending operations are written to `audit_logs`.
-- Roster-only records are not authenticated accounts and cannot access student sessions or results until claimed through verified phone auth.
+- `/admin/classrooms` lets super admins create, edit, archive and search classes, and assign/revoke teachers.
+- Teachers can list their active assigned classes through `GET /api/v1/teacher/classrooms`; the quiz forms use this (or all active classes for a super admin) to populate the class select.
+- Roster enrollment, claim codes and membership endpoints were removed in migration `0010`.
 
 Implemented classroom routes are under `/api/v1/admin/classrooms` and `/api/v1/teacher/classrooms`; see `backend/app/api/v1/routes/classrooms.py` for the exact methods.
 
 ### Student identity and sessions
 
-- `/student/login` and `/student` redirect to the public quiz library; attendees do not have a login page.
+- There is no student login page; the old `/student` and `/student/login` routes were removed.
 - `POST /api/v1/students/guest-session` creates an unverified profile from a name and mobile number. Duplicate numbers are intentionally allowed.
 - The backend issues a random 30-day opaque session token and stores only its hash in `participant_sessions`.
 - The Next.js server stores the raw participant token in an HttpOnly cookie and forwards it to FastAPI server-to-server. The token is not exposed to client JavaScript or local storage.
 - `GET /api/v1/students/me` returns the minimal participant profile. `POST /api/v1/students/logout` revokes the current API session; the quiz page offers an explicit profile switch.
-- OTP claim/login endpoints are still present as a future capability but return `503` unless `STUDENT_OTP_ENABLED=true`; the student-facing OTP page is currently not exposed.
 - No mobile number is included in public quiz or leaderboard responses.
 
 ### Health and database
 
 - `GET /api/v1/health` is implemented.
-- Alembic migrations `0001` through `0007` are applied to the connected Supabase database. Current revision: `0007_question_source_refs`.
-- Migration `0008_public_quiz_attempts` adds quiz scheduling/end timestamps, attempts, and answer records. Apply `alembic upgrade head` before using the public participation routes.
+- Alembic migrations `0001` through `0010` exist; current head: `0010_class_tags_timing`. `0008` adds scheduling/attempts/answers, `0009` quiz soft delete, `0010` adds `quizzes.classroom_id` and `quizzes.duration_minutes` and drops roster/claim/verified-phone structures (see [DATABASE.md](./DATABASE.md)). Run `alembic upgrade head` before deploying.
 - Backend dependencies run in `backend/.venv` (Python 3.12).
 
 ## Supabase setup still required
 
 - Teacher/admin accounts must exist in Supabase Auth and have an active `public.users` profile with role `teacher` or `super_admin`.
-- Supabase Phone Auth and an SMS provider are not required for the current MVP. If restoring OTP later, enable `STUDENT_OTP_ENABLED`, expose the appropriate student UX, and configure SMS rate limits and abuse controls first.
-- The API uses the configured PostgreSQL connection to verify `auth.users.phone_confirmed_at`; do not replace this check with matching a typed phone number alone.
+- Supabase Phone Auth and an SMS provider are not used.
 
 ## Not implemented yet
 
 - PDF upload, private object storage, and background processing. Textbook photo OCR is implemented synchronously; PDF ingestion remains unimplemented.
 - Background AI job queue/worker, multi-stage generation/evaluation workflow, and explicit approve/reject review states. Current AI generation is synchronous; teachers review/edit ordinary unpublished draft questions.
 - Quiz duplication, archive/delete lifecycle, and post-publication draft/version creation.
-- Quiz rooms, passwords, realtime notifications, and quiz timers/resumable answer autosave.
+- Quiz rooms, passwords, realtime notifications, and per-attempt timers/resumable answer autosave.
 - Student private history/dashboard and teacher/admin quiz, classroom, participation analytics/exports.
-- Student profile rename, phone-change, profile-switch, and device/session management beyond current logout.
-- Classroom transfer/re-enrollment workflows, teacher roster/analytics endpoints, and classroom analytics.
+- Student profile rename, phone-change, and device/session management beyond current logout.
+- Per-class analytics and exports.
+- Visual redesign, logo asset (`frontend/public/logo.png` is a placeholder slot) and full Hindi/English coverage (strings module is in `frontend/src/lib/i18n`; only the home header/filters and the join form use it so far).
 
 ## Local startup
 

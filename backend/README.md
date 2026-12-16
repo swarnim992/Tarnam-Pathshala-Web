@@ -8,7 +8,7 @@ Set `SUPABASE_SECRET_KEY` in the backend environment to enable super-admin teach
 
 ## Local development
 
-1. Create `backend/.env` and fill in a Supabase URL and PostgreSQL connection string. Keep this file out of source control.
+1. Copy `backend/.env.example` to `backend/.env` and fill in a Supabase URL and PostgreSQL connection string. Keep this file out of source control.
 2. Create/activate a Python 3.12+ virtual environment and install the project in editable mode:
 
 ```powershell
@@ -30,11 +30,26 @@ Teacher/admin JWTs are verified against Supabase Auth JWKS using asymmetric proj
 
 Quiz drafts are private to their owner. Draft updates and question mutations use optimistic quiz `version` checks. Teachers can add, edit, and remove draft MCQs through the question endpoints. Teacher question reads include answer keys for authoring; student endpoints must use a separate safe response schema and must never serialize `is_correct` before results are released.
 
-Classroom administration is implemented at `/admin/classrooms`: super admins can create, update, archive and assign teachers; they can also enroll name-only student roster records and end memberships. These roster records are explicitly unverified and do not authenticate students or grant result access. Teacher classroom lists are scoped to active assignments. Apply schema changes with `alembic upgrade head` before using these endpoints.
+Classes are tags on quizzes: super admins create, edit and archive classes and assign teachers at `/admin/classrooms`. A quiz may carry a `classroom_id` (null means public, for everyone). A teacher may tag only classes they are assigned to; a super admin may tag any active class. There is no roster or student enrollment. Apply schema changes with `alembic upgrade head`.
 
-Public quiz participation currently collects a name and mobile number without OTP. The API creates an unverified participant and returns an opaque API session whose hash is stored in `participant_sessions`; the Next.js server keeps the raw token in an HttpOnly cookie and forwards it server-to-server. `STUDENT_OTP_ENABLED` defaults to `false`; OTP claim/login endpoints return 503 while it is off. Never treat an unverified mobile number as proof of identity.
+Public quiz participation currently collects a name and mobile number without OTP. The API creates an unverified participant and returns an opaque API session whose hash is stored in `participant_sessions`; the Next.js server keeps the raw token in an HttpOnly cookie and forwards it server-to-server. There are no student OTP/claim endpoints. Never treat an unverified mobile number as proof of identity.
 
-Quiz authors can save private pasted-text sources and must link each question to a source. Publishing snapshots quiz metadata, questions, options and source labels into immutable version tables. The public quiz API serves safe question options, accepts one submission per participant profile per quiz, scores on the server, and exposes full-name-only leaderboards. PDF upload/storage, timers and resumable attempts are not implemented yet.
+Quiz authors can save private pasted-text sources and must link each question to a source. Publishing snapshots quiz metadata, questions, options and source labels into immutable version tables. The public quiz API serves safe question options, accepts one submission per participant profile per quiz, scores on the server, and exposes full-name-only leaderboards. PDF upload/storage, per-attempt timers and resumable attempts are not implemented yet.
+
+Quiz timing is computed on read (`app/services/quiz_timing.py`): a quiz opens at `starts_at` or publish time and closes at open time + `duration_minutes` if set, or when a teacher ends it. Answer keys and explanations are only returned once a quiz is past.
+
+## Tests
+
+The suite runs against a real PostgreSQL database (it uses `alembic upgrade head` to build the schema, so migrations are exercised too). The test database is wiped on start, so point it at a disposable database:
+
+```bash
+pip install -e ".[dev]"
+createdb tarnam_test   # or any empty database
+export TEST_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost/tarnam_test
+pytest
+```
+
+If `TEST_DATABASE_URL` is unset it defaults to `postgresql+psycopg://tarnam:tarnam@localhost/tarnam_test`. Authentication is stubbed in tests with an `X-Test-User` header; no Supabase project is needed.
 
 ## AI-assisted quiz generation (Groq)
 
