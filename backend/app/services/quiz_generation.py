@@ -1,9 +1,13 @@
 import json
+import logging
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import get_settings
+
+
+logger = logging.getLogger(__name__)
 
 
 class GeneratedOption(BaseModel):
@@ -94,5 +98,23 @@ def generate_questions(*, title: str, chapter: str | None, language: str, source
         return quiz.questions
     except QuizGenerationError:
         raise
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+    except httpx.HTTPStatusError as exc:
+        logger.warning(
+            "AI quiz provider returned HTTP %s (request_id=%s)",
+            exc.response.status_code,
+            exc.response.headers.get("x-request-id"),
+        )
+        raise QuizGenerationError("AI question generation failed. Please try again.") from exc
+    except httpx.HTTPError as exc:
+        logger.warning("AI quiz provider request failed (%s)", type(exc).__name__)
+        raise QuizGenerationError("AI question generation failed. Please try again.") from exc
+    except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+        if isinstance(exc, ValidationError):
+            details = [
+                {"loc": error["loc"], "type": error["type"]}
+                for error in exc.errors(include_input=False)
+            ]
+            logger.warning("AI quiz provider returned an invalid response (%s)", details)
+        else:
+            logger.warning("AI quiz response could not be parsed (%s)", type(exc).__name__)
         raise QuizGenerationError("AI question generation failed. Please try again.") from exc
