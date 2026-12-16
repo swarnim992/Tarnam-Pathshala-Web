@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CONTACT_EMAIL, CREATOR_NAME } from "@/lib/site-contact";
 import { BrandLogo } from "@/components/brand-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { TextSizeToggle } from "@/components/text-size";
@@ -28,7 +27,6 @@ export function ParticipantShell({ lang, children }: { lang: Lang; children: Rea
         <Link href="/leaderboard" className="font-semibold"><Bi lang={lang} k="nav.monthly" /></Link>
         <Link href="/help" className="font-semibold"><Bi lang={lang} k="nav.help" /></Link>
         <Link href="/login" className="text-base">{t(lang, "site.footerTeacher")}</Link>
-        <p className="m-0 text-base">{t(lang, "site.createdBy")}: {CREATOR_NAME} · <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
       </nav>
     </footer>
   </div>;
