@@ -1,6 +1,3 @@
-import hashlib
-import secrets
-from datetime import timedelta
 from uuid import UUID
 from datetime import datetime, timezone
 
@@ -10,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models.user import AuditLog, Classroom, ClassroomMembership, ClassroomTeacher, Participant, User
+from app.models.user import Classroom, ClassroomTeacher, User
 from app.schemas.classroom import (
     ClassroomCreate,
     ClassroomDetail,
@@ -19,10 +16,6 @@ from app.schemas.classroom import (
     ClassroomPatch,
     ClassroomRead,
     ClassroomTeacherRead,
-    StudentEnrollmentCreate,
-    StudentEnrollmentEnvelope,
-    StudentEnrollmentListEnvelope,
-    StudentEnrollmentRead,
     TeacherAssignmentCreate,
     TeacherListEnvelope,
     TeacherSummary,
@@ -62,16 +55,6 @@ def serialize_classroom(classroom: Classroom, *, include_teachers: bool = False)
         if item.status == "active"
     ]
     return ClassroomDetail(**base.model_dump(), teachers=teachers)
-
-
-def serialize_membership(membership: ClassroomMembership) -> StudentEnrollmentRead:
-    return StudentEnrollmentRead(
-        participant_id=membership.participant.id,
-        full_name=membership.participant.full_name,
-        joined_at=membership.joined_at,
-        status=membership.status,
-        identity_verified=membership.participant.mobile_verified_at is not None,
-    )
 
 
 @admin_router.post("", response_model=ClassroomEnvelope, status_code=status.HTTP_201_CREATED)
@@ -183,103 +166,6 @@ def revoke_teacher(
     if assignment is None or assignment.status != "active":
         raise HTTPException(status_code=404, detail="Active classroom assignment not found.")
     assignment.status = "revoked"
-    db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@admin_router.get("/{classroom_id}/students", response_model=StudentEnrollmentListEnvelope)
-def list_classroom_students(
-    classroom_id: UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> StudentEnrollmentListEnvelope:
-    require_admin(user)
-    get_classroom(db, classroom_id)
-    memberships = db.scalars(
-        select(ClassroomMembership)
-        .where(ClassroomMembership.classroom_id == classroom_id, ClassroomMembership.status == "active")
-        .options(selectinload(ClassroomMembership.participant))
-        .order_by(ClassroomMembership.joined_at.desc())
-    ).all()
-    return StudentEnrollmentListEnvelope(data=[serialize_membership(item) for item in memberships])
-
-
-@admin_router.post(
-    "/{classroom_id}/students",
-    response_model=StudentEnrollmentEnvelope,
-    status_code=status.HTTP_201_CREATED,
-)
-def enroll_new_student(
-    classroom_id: UUID,
-    payload: StudentEnrollmentCreate,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> StudentEnrollmentEnvelope:
-    require_admin(user)
-    classroom = get_classroom(db, classroom_id)
-    if classroom.status != "active":
-        raise HTTPException(status_code=409, detail="Archived classrooms cannot accept new students.")
-    issued_at = datetime.now(timezone.utc)
-    claim_code = secrets.token_hex(8).upper()
-    participant = Participant(
-        full_name=payload.full_name.strip(),
-        claim_code_hash=hashlib.sha256(claim_code.encode("ascii")).hexdigest(),
-        claim_code_expires_at=issued_at + timedelta(days=30),
-    )
-    db.add(participant)
-    db.flush()
-    membership = ClassroomMembership(
-        classroom_id=classroom_id,
-        participant_id=participant.id,
-        assigned_by=user.id,
-    )
-    db.add(membership)
-    db.flush()
-    db.add(
-        AuditLog(
-            actor_user_id=user.id,
-            action="classroom.student_enrolled",
-            target_type="classroom_membership",
-            target_id=membership.id,
-            metadata_json={"classroom_id": str(classroom_id), "participant_id": str(participant.id)},
-        )
-    )
-    db.commit()
-    db.refresh(membership)
-    return StudentEnrollmentEnvelope(data=serialize_membership(membership), claim_code=claim_code)
-
-
-@admin_router.post(
-    "/{classroom_id}/students/{participant_id}/end-membership",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-def end_student_membership(
-    classroom_id: UUID,
-    participant_id: UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> Response:
-    require_admin(user)
-    membership = db.scalar(
-        select(ClassroomMembership).where(
-            ClassroomMembership.classroom_id == classroom_id,
-            ClassroomMembership.participant_id == participant_id,
-            ClassroomMembership.status == "active",
-        )
-    )
-    if membership is None:
-        raise HTTPException(status_code=404, detail="Active classroom membership not found.")
-    membership.status = "ended"
-    membership.ended_at = datetime.now(timezone.utc)
-    db.add(
-        AuditLog(
-            actor_user_id=user.id,
-            action="classroom.student_membership_ended",
-            target_type="classroom_membership",
-            target_id=membership.id,
-            metadata_json={"classroom_id": str(classroom_id), "participant_id": str(participant_id)},
-        )
-    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

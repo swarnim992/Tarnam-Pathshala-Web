@@ -1,7 +1,7 @@
-﻿import uuid
+import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, func, text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid, func, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -58,50 +58,13 @@ class ClassroomTeacher(Base):
 
 class Participant(Base):
     __tablename__ = "participants"
-    __table_args__ = (
-        Index(
-            "uq_verified_active_participant_mobile",
-            "mobile_e164",
-            unique=True,
-            postgresql_where=text("status = 'active' AND mobile_verified_at IS NOT NULL AND mobile_e164 IS NOT NULL"),
-        ),
-    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     full_name: Mapped[str] = mapped_column(Text, nullable=False)
     mobile_e164: Mapped[str | None] = mapped_column(Text)
-    mobile_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    auth_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), unique=True)
-    claim_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
-    claim_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    classroom_memberships: Mapped[list["ClassroomMembership"]] = relationship(back_populates="participant")
-
-
-class ClassroomMembership(Base):
-    __tablename__ = "classroom_memberships"
-    __table_args__ = (
-        Index(
-            "uq_active_classroom_participant",
-            "classroom_id",
-            "participant_id",
-            unique=True,
-            postgresql_where=text("status = 'active'"),
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    classroom_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True)
-    participant_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("participants.id", ondelete="CASCADE"), nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
-    assigned_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    classroom: Mapped[Classroom] = relationship()
-    participant: Mapped[Participant] = relationship(back_populates="classroom_memberships")
 
 
 class StudentSession(Base):
@@ -143,11 +106,14 @@ class Quiz(Base):
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=text("true"), index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("quiz_versions.id"))
+    classroom_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("classrooms.id", ondelete="SET NULL"), index=True)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     owner: Mapped[User] = relationship(back_populates="quizzes")
+    classroom: Mapped["Classroom | None"] = relationship(foreign_keys=[classroom_id])
     questions: Mapped[list["Question"]] = relationship(back_populates="quiz", cascade="all, delete-orphan", order_by="Question.position")
     sources: Mapped[list["QuizSource"]] = relationship(back_populates="quiz", cascade="all, delete-orphan", order_by="QuizSource.created_at")
     versions: Mapped[list["QuizVersion"]] = relationship(back_populates="quiz", foreign_keys="QuizVersion.quiz_id", cascade="all, delete-orphan")

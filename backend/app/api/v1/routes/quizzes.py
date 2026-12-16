@@ -1,4 +1,4 @@
-﻿from uuid import UUID
+from uuid import UUID
 
 from datetime import datetime, timezone
 
@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models.user import (
+    Classroom,
+    ClassroomTeacher,
     Question,
     QuestionOption,
     Quiz,
@@ -41,6 +43,7 @@ from app.schemas.quiz import (
     QuizVersionRead,
     SourceTextCreate,
 )
+from app.services.quiz_timing import quiz_closes_at, quiz_state
 from app.services.quiz_generation import QuizGenerationError, generate_questions
 from app.services.text_extraction import TextExtractionError, extract_text_from_image
 
@@ -89,17 +92,44 @@ def get_visible_quiz(db: Session, user: User, quiz_id: UUID) -> Quiz:
     return quiz
 
 
+def serialize_quiz(quiz: Quiz) -> QuizRead:
+    read = QuizRead.model_validate(quiz)
+    published_at = quiz.current_version.published_at if quiz.current_version is not None else None
+    read.classroom_name = quiz.classroom.name if quiz.classroom is not None else None
+    if quiz.status == "draft":
+        read.state = "draft"
+    else:
+        read.state = quiz_state(quiz, published_at, datetime.now(timezone.utc))
+        read.ends_at = quiz_closes_at(quiz, published_at)
+    return read
+
+
+def validate_class_tag(db: Session, user: User, classroom_id: UUID | None) -> None:
+    """A teacher may tag only classes they are assigned to; super admins may tag any active class."""
+    if classroom_id is None:
+        return
+    classroom = db.get(Classroom, classroom_id)
+    if classroom is None or classroom.status != "active":
+        raise HTTPException(status_code=422, detail="Choose an active class.")
+    if user.role == "super_admin":
+        return
+    assignment = db.get(ClassroomTeacher, (classroom_id, user.id))
+    if assignment is None or assignment.status != "active":
+        raise HTTPException(status_code=403, detail="You are not assigned to this class.")
+
+
 @router.post("", response_model=QuizEnvelope, status_code=status.HTTP_201_CREATED)
 def create_quiz(
     payload: QuizCreate,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> QuizEnvelope:
+    validate_class_tag(db, user, payload.classroom_id)
     quiz = Quiz(owner_teacher_id=user.id, **payload.model_dump())
     db.add(quiz)
     db.commit()
     db.refresh(quiz)
-    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+    return QuizEnvelope(data=serialize_quiz(quiz))
 
 
 @router.get("", response_model=QuizListEnvelope)
@@ -111,9 +141,14 @@ def list_quizzes(
 ) -> QuizListEnvelope:
     statement = visible_quiz_statement(user)
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
-    items = db.scalars(statement.order_by(Quiz.updated_at.desc()).offset((page - 1) * page_size).limit(page_size)).all()
+    items = db.scalars(
+        statement.options(selectinload(Quiz.classroom), selectinload(Quiz.current_version))
+        .order_by(Quiz.updated_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
     return QuizListEnvelope(
-        data=[QuizRead.model_validate(quiz) for quiz in items],
+        data=[serialize_quiz(quiz) for quiz in items],
         meta=PaginationMeta(page=page, page_size=page_size, total=total),
     )
 
@@ -137,7 +172,7 @@ def read_quiz(
     user: User = Depends(get_current_user),
 ) -> QuizEnvelope:
     quiz = get_visible_quiz(db, user, quiz_id)
-    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+    return QuizEnvelope(data=serialize_quiz(quiz))
 
 
 @router.patch("/{quiz_id}", response_model=QuizEnvelope)
@@ -153,6 +188,8 @@ def update_quiz(
     changes = payload.model_dump(exclude={"version"}, exclude_unset=True)
     if changes.get("title", "not-provided") is None or changes.get("language", "not-provided") is None:
         raise HTTPException(status_code=422, detail="Title and language cannot be null.")
+    if changes.get("classroom_id") is not None and changes["classroom_id"] != quiz.classroom_id:
+        validate_class_tag(db, user, changes["classroom_id"])
     result = db.execute(
         update(Quiz)
         .where(Quiz.id == quiz_id, Quiz.version == payload.version)
@@ -163,7 +200,7 @@ def update_quiz(
         raise HTTPException(status_code=409, detail="This draft changed elsewhere. Reload and try again.")
     db.commit()
     db.refresh(quiz)
-    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+    return QuizEnvelope(data=serialize_quiz(quiz))
 
 
 def serialize_source(source: QuizSource) -> QuizSourceRead:
@@ -374,13 +411,36 @@ def end_quiz(
     quiz = get_visible_quiz(db, user, quiz_id)
     if quiz.status != "published" or quiz.current_version_id is None:
         raise HTTPException(status_code=409, detail="Only an active published quiz can be ended.")
-    if quiz.starts_at is not None and quiz.starts_at > datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    state = quiz_state(quiz, quiz.current_version.published_at, now)
+    if state == "upcoming":
         raise HTTPException(status_code=409, detail="This quiz has not opened yet.")
+    if state == "past":
+        raise HTTPException(status_code=409, detail="This quiz has already closed.")
     quiz.status = "completed"
-    quiz.ended_at = datetime.now(timezone.utc)
+    quiz.ended_at = now
     db.commit()
     db.refresh(quiz)
-    return QuizEnvelope(data=QuizRead.model_validate(quiz))
+    return QuizEnvelope(data=serialize_quiz(quiz))
+
+
+@router.post("/{quiz_id}/start", response_model=QuizEnvelope)
+def start_quiz_now(
+    quiz_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    """Open a scheduled (upcoming) quiz early. A duration, if set, counts from now."""
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "published" or quiz.current_version_id is None:
+        raise HTTPException(status_code=409, detail="Only a published quiz can be started.")
+    now = datetime.now(timezone.utc)
+    if quiz_state(quiz, quiz.current_version.published_at, now) != "upcoming":
+        raise HTTPException(status_code=409, detail="Only a scheduled quiz that has not opened yet can be started now.")
+    quiz.starts_at = now
+    db.commit()
+    db.refresh(quiz)
+    return QuizEnvelope(data=serialize_quiz(quiz))
 
 
 @router.get("/{quiz_id}/versions", response_model=QuizVersionListEnvelope)

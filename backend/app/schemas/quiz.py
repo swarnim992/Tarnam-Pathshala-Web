@@ -1,8 +1,11 @@
-﻿from datetime import datetime
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+MAX_DURATION_MINUTES = 60 * 24 * 14
 
 
 class QuizCreate(BaseModel):
@@ -10,7 +13,9 @@ class QuizCreate(BaseModel):
     description: str | None = None
     language: Literal["en", "hi"] = "hi"
     chapter: str | None = None
+    classroom_id: UUID | None = None
     starts_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=1, le=MAX_DURATION_MINUTES)
 
 
 class QuizPatch(BaseModel):
@@ -18,7 +23,9 @@ class QuizPatch(BaseModel):
     description: str | None = None
     language: Literal["en", "hi"] | None = None
     chapter: str | None = None
+    classroom_id: UUID | None = None
     starts_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=1, le=MAX_DURATION_MINUTES)
     version: int = Field(ge=1)
 
 
@@ -31,9 +38,14 @@ class QuizRead(BaseModel):
     language: str
     chapter: str | None
     status: str
+    state: str = "draft"
     version: int
     current_version_id: UUID | None
+    classroom_id: UUID | None = None
+    classroom_name: str | None = None
     starts_at: datetime | None
+    duration_minutes: int | None = None
+    ends_at: datetime | None = None
     ended_at: datetime | None
     created_at: datetime
     updated_at: datetime

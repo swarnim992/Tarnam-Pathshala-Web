@@ -45,22 +45,6 @@ def decode_supabase_token(token: str) -> dict[str, Any]:
     )
 
 
-def get_supabase_claims(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> dict[str, Any]:
-    unauthorized = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="A valid Supabase session is required.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    if credentials is None:
-        raise unauthorized
-    try:
-        return decode_supabase_token(credentials.credentials)
-    except (PyJWTError, ValueError, KeyError):
-        raise unauthorized from None
-
-
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),

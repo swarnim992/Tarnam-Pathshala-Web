@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.v1.routes.students import get_current_student
 from app.core.database import get_db
 from app.models.user import (
+    Classroom,
     Participant,
     Quiz,
     QuizAttempt,
@@ -17,11 +18,14 @@ from app.models.user import (
     StudentAnswer,
     StudentSession,
 )
+from app.services.quiz_timing import quiz_closes_at, quiz_state, quiz_state_sql
 from app.schemas.public import (
     LeaderboardResponse,
     LeaderboardRow,
     PublicAttemptCreate,
     PublicAttemptResult,
+    PublicClassroom,
+    PublicClassroomList,
     PublicOption,
     PublicQuestion,
     PublicQuiz,
@@ -30,14 +34,7 @@ from app.schemas.public import (
 
 router = APIRouter(prefix="/public/quizzes", tags=["public quizzes"])
 attempts_router = APIRouter(prefix="/public/attempts", tags=["public attempts"])
-
-
-def quiz_state(quiz: Quiz, now: datetime) -> str:
-    if quiz.status == "completed" or quiz.ended_at is not None:
-        return "past"
-    if quiz.starts_at is not None and quiz.starts_at > now:
-        return "upcoming"
-    return "active"
+classrooms_router = APIRouter(prefix="/public/classrooms", tags=["public classrooms"])
 
 
 def serialize_quiz(quiz: Quiz, version: QuizVersion, now: datetime, participant_count: int) -> PublicQuiz:
@@ -47,12 +44,25 @@ def serialize_quiz(quiz: Quiz, version: QuizVersion, now: datetime, participant_
         description=version.description_snapshot,
         language=version.language_snapshot,
         chapter=version.chapter_snapshot,
-        status=quiz_state(quiz, now),
+        status=quiz_state(quiz, version.published_at, now),
+        classroom_id=quiz.classroom_id,
+        classroom_name=quiz.classroom.name if quiz.classroom is not None else None,
         question_count=len(version.questions),
         participant_count=participant_count,
         starts_at=quiz.starts_at,
+        duration_minutes=quiz.duration_minutes,
+        ends_at=quiz_closes_at(quiz, version.published_at),
         published_at=version.published_at,
     )
+
+
+@classrooms_router.get("", response_model=PublicClassroomList)
+def list_public_classrooms(db: Session = Depends(get_db)) -> PublicClassroomList:
+    """Active classes, for filter chips."""
+    classrooms = db.scalars(
+        select(Classroom).where(Classroom.status == "active").order_by(Classroom.display_order, Classroom.name)
+    ).all()
+    return PublicClassroomList(data=[PublicClassroom(id=item.id, name=item.name) for item in classrooms])
 
 
 def public_quiz_query():
@@ -60,7 +70,7 @@ def public_quiz_query():
         select(Quiz, QuizVersion)
         .join(QuizVersion, QuizVersion.id == Quiz.current_version_id)
         .where(Quiz.is_active.is_(True), Quiz.status.in_({"published", "completed"}))
-        .options(selectinload(QuizVersion.questions))
+        .options(selectinload(QuizVersion.questions), selectinload(Quiz.classroom))
     )
 
 
@@ -68,20 +78,23 @@ def public_quiz_query():
 def list_public_quizzes(
     status_filter: str = Query(default="all", alias="status", pattern="^(all|active|upcoming|past)$"),
     search: str | None = Query(default=None, max_length=120),
+    classroom_id: str | None = Query(default=None, description="A class id, or 'public' for quizzes with no class."),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=50),
     db: Session = Depends(get_db),
 ) -> PublicQuizList:
     now = datetime.now(timezone.utc)
-    state_sql = case(
-        (Quiz.status == "completed", "past"),
-        (Quiz.ended_at.is_not(None), "past"),
-        (Quiz.starts_at > now, "upcoming"),
-        else_="active",
-    )
+    state_sql = quiz_state_sql(now)
     statement = public_quiz_query()
     if search:
         statement = statement.where(QuizVersion.title_snapshot.ilike(f"%{search.strip()}%"))
+    if classroom_id == "public":
+        statement = statement.where(Quiz.classroom_id.is_(None))
+    elif classroom_id:
+        try:
+            statement = statement.where(Quiz.classroom_id == UUID(classroom_id))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="classroom_id must be a class id or 'public'.") from None
     if status_filter != "all":
         statement = statement.where(state_sql == status_filter)
     total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery())) or 0
@@ -119,9 +132,10 @@ def read_active_quiz_questions(
 ) -> list[PublicQuestion]:
     quiz = db.scalar(select(Quiz).where(Quiz.id == quiz_id, Quiz.is_active.is_(True)))
     now = datetime.now(timezone.utc)
-    if quiz is None or quiz.current_version_id is None or quiz_state(quiz, now) not in {"active", "past"}:
+    state = quiz_state(quiz, quiz.current_version.published_at, now) if quiz is not None and quiz.current_version is not None else None
+    if state not in {"active", "past"}:
         raise HTTPException(status_code=409, detail="This quiz is not currently open.")
-    reveal = quiz_state(quiz, now) == "past"
+    reveal = state == "past"
     questions = db.scalars(
         select(QuizVersionQuestion)
         .where(QuizVersionQuestion.quiz_version_id == quiz.current_version_id)
@@ -133,6 +147,7 @@ def read_active_quiz_questions(
             id=question.id,
             position=question.position,
             question_text=question.question_text,
+            explanation=question.explanation if reveal else None,
             options=[
                 PublicOption(id=option.id, key=option.option_key, text=option.option_text, is_correct=option.is_correct if reveal else None)
                 for option in question.options
@@ -186,12 +201,36 @@ def read_my_quiz_attempt(
 
 
 def attempt_result(db: Session, attempt: QuizAttempt, full_name: str) -> PublicAttemptResult:
+    """Answer correctness and explanations are released only once the quiz is past."""
+    quiz = db.get(Quiz, attempt.quiz_id)
+    version = db.get(QuizVersion, quiz.current_version_id) if quiz is not None and quiz.current_version_id else None
+    state = quiz_state(quiz, version.published_at if version else None, datetime.now(timezone.utc)) if quiz is not None else "active"
+    released = state == "past"
     questions = db.scalars(
         select(QuizVersionQuestion).where(QuizVersionQuestion.quiz_version_id == attempt.quiz_version_id)
         .options(selectinload(QuizVersionQuestion.options)).order_by(QuizVersionQuestion.position)
     ).all()
     selected = {answer.question_id: answer.selected_option_id for answer in attempt.answers}
-    review = [PublicQuestion(id=q.id, position=q.position, question_text=q.question_text, is_correct=any(o.id == selected.get(q.id) and o.is_correct for o in q.options), options=[PublicOption(id=o.id, key=o.option_key, text=o.option_text, is_correct=o.is_correct, selected=o.id == selected.get(q.id)) for o in q.options]) for q in questions]
+    review = [
+        PublicQuestion(
+            id=q.id,
+            position=q.position,
+            question_text=q.question_text,
+            explanation=q.explanation if released else None,
+            is_correct=any(o.id == selected.get(q.id) and o.is_correct for o in q.options) if released else None,
+            options=[
+                PublicOption(
+                    id=o.id,
+                    key=o.option_key,
+                    text=o.option_text,
+                    is_correct=o.is_correct if released else None,
+                    selected=o.id == selected.get(q.id),
+                )
+                for o in q.options
+            ],
+        )
+        for q in questions
+    ]
     return PublicAttemptResult(
         id=attempt.id,
         quiz_id=attempt.quiz_id,
@@ -200,6 +239,8 @@ def attempt_result(db: Session, attempt: QuizAttempt, full_name: str) -> PublicA
         correct_count=attempt.correct_count,
         question_count=attempt.question_count,
         submitted_at=attempt.submitted_at,
+        quiz_status=state,
+        answers_released=released,
         review=review,
     )
 
@@ -213,7 +254,7 @@ def submit_quiz_attempt(
 ) -> PublicAttemptResult:
     quiz = db.scalar(select(Quiz).where(Quiz.id == quiz_id, Quiz.is_active.is_(True)))
     now = datetime.now(timezone.utc)
-    if quiz is None or quiz.current_version_id is None or quiz_state(quiz, now) != "active":
+    if quiz is None or quiz.current_version is None or quiz_state(quiz, quiz.current_version.published_at, now) != "active":
         raise HTTPException(status_code=409, detail="This quiz is not currently open.")
     questions = db.scalars(
         select(QuizVersionQuestion)

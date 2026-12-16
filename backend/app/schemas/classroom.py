@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ClassroomCreate(BaseModel):
@@ -32,37 +32,6 @@ class TeacherSummary(BaseModel):
 
 class TeacherListEnvelope(BaseModel):
     data: list[TeacherSummary]
-    meta: dict[str, str | int] = {}
-
-
-class StudentEnrollmentCreate(BaseModel):
-    full_name: str = Field(min_length=1, max_length=200)
-
-    @field_validator("full_name")
-    @classmethod
-    def require_nonblank_name(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Student name cannot be blank.")
-        return normalized
-
-
-class StudentEnrollmentRead(BaseModel):
-    participant_id: UUID
-    full_name: str
-    joined_at: datetime
-    status: str
-    identity_verified: bool
-
-
-class StudentEnrollmentEnvelope(BaseModel):
-    data: StudentEnrollmentRead
-    claim_code: str
-    meta: dict[str, str | int] = {}
-
-
-class StudentEnrollmentListEnvelope(BaseModel):
-    data: list[StudentEnrollmentRead]
     meta: dict[str, str | int] = {}
 
 

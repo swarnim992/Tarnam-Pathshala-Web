@@ -1,11 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
-
-
-class StudentClaimRequest(BaseModel):
-    claim_code: str = Field(min_length=16, max_length=16, pattern="^[0-9A-Fa-f]{16}$")
+from pydantic import BaseModel
 
 
 class StudentProfileRead(BaseModel):

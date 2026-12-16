@@ -21,6 +21,7 @@ class PublicQuestion(BaseModel):
     id: UUID
     position: int
     question_text: str
+    explanation: str | None = None
     options: list[PublicOption]
     is_correct: bool | None = None
 
@@ -32,10 +33,23 @@ class PublicQuiz(BaseModel):
     language: str
     chapter: str | None
     status: str
+    classroom_id: UUID | None = None
+    classroom_name: str | None = None
     question_count: int
     participant_count: int
     starts_at: datetime | None
+    duration_minutes: int | None = None
+    ends_at: datetime | None = None
     published_at: datetime
+
+
+class PublicClassroom(BaseModel):
+    id: UUID
+    name: str
+
+
+class PublicClassroomList(BaseModel):
+    data: list[PublicClassroom]
 
 
 class PublicQuizList(BaseModel):
@@ -62,6 +76,8 @@ class PublicAttemptResult(BaseModel):
     correct_count: int
     question_count: int
     submitted_at: datetime
+    quiz_status: str = "active"
+    answers_released: bool = False
     review: list[PublicQuestion] | None = None
 
 
