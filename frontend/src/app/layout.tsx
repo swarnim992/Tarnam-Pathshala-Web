@@ -11,6 +11,9 @@ const body = Mukta({ subsets: ["devanagari", "latin"], weight: ["400", "500", "6
 export const metadata: Metadata = {
   title: "तारणम् पाठशाला, शिरपुर | Taranam Pathshala",
   description: "रोज़ का स्वाध्याय प्रश्नोत्तरी, तारणम् पाठशाला, शिरपुर। Daily swadhyay quizzes for Taranam Pathshala, Shirpur.",
+  applicationName: "तारणम् पाठशाला",
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "तारणम्", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
