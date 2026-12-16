@@ -157,6 +157,21 @@ export const staff = {
   ocrEmpty: { hi: "फोटो में पढ़ने लायक पाठ नहीं मिला।", en: "No readable text was found in the photo." },
   choosePhoto: { hi: "पहले फोटो चुनें।", en: "Choose a photo first." },
   saved: { hi: "सहेजा गया।", en: "Saved." },
+  loginTitle: { hi: "अध्यापक लॉगिन", en: "Teacher login" },
+  loginHint: { hi: "अपनी प्रश्नोत्तरी बनाने के लिए लॉगिन करें।", en: "Sign in to manage your quizzes." },
+  loginEmail: { hi: "ईमेल", en: "Email" },
+  loginPassword: { hi: "पासवर्ड", en: "Password" },
+  loginSubmit: { hi: "लॉगिन करें", en: "Sign in" },
+  loginBusy: { hi: "लॉगिन हो रहा है…", en: "Signing in…" },
+  loginNeed: { hi: "ईमेल और पासवर्ड लिखें।", en: "Enter your email and password." },
+  loginFail: { hi: "लॉगिन नहीं हुआ। जानकारी जाँचें या व्यवस्थापक से पूछें।", en: "Sign-in failed. Check your details or ask your administrator." },
+  loginFoot: { hi: "खाता पाठशाला के व्यवस्थापक देते हैं।", en: "Accounts are given by the Pathshala administrator." },
+  loginSetup: { hi: "सेटअप ज़रूरी है", en: "Setup required" },
+  loginSetupHint: { hi: "frontend/.env.local में Supabase URL और key भरें, फिर सर्वर दोबारा चलाएँ।", en: "Add the Supabase URL and publishable key to frontend/.env.local, then restart the server." },
+  loginAlready: { hi: "आप पहले से लॉगिन हैं।", en: "You are already signed in." },
+  loginGo: { hi: "अपने पन्ने पर जाएँ", en: "Go to your workspace" },
+  backHome: { hi: "मुख पृष्ठ", en: "Home" },
+  navHelp: { hi: "सहायता", en: "Help" },
 } as const;
 
 export type StaffKey = keyof typeof staff;

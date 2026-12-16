@@ -77,12 +77,13 @@ export async function extractSourceText(_previous: TextExtractionState, formData
 export async function signIn(_previous: ActionState, formData: FormData): Promise<ActionState> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
-  if (!email || !password) return { error: "Enter your email and password." };
+  const lang = await getLang();
+  if (!email || !password) return { error: ts(lang, "loginNeed") };
   let destination = "/teacher";
   try {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error || !data.session) return { error: "Sign-in failed. Check your details or contact your administrator." };
+    if (error || !data.session) return { error: ts(lang, "loginFail") };
     await revokeAndClearStudentSession();
     try {
       const profileResponse = await fetch(`${getApiBase()}/auth/me`, {

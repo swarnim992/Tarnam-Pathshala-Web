@@ -1,12 +1,19 @@
-﻿"use client";
+"use client";
 
 import { useActionState } from "react";
-import Link from "next/link";
 import type { ActionState } from "@/app/actions";
+import { ts } from "@/lib/i18n/staff";
+import type { Lang } from "@/lib/i18n/config";
 
-export function LoginForm({ action }: { action: (state: ActionState, formData: FormData) => Promise<ActionState> }) {
+export function LoginForm({ lang, action }: { lang: Lang; action: (state: ActionState, formData: FormData) => Promise<ActionState> }) {
   const [state, formAction, pending] = useActionState(action, {});
-  return (
-    <main className="login-page"><section className="login-card"><Link className="brand login-brand" href="/"><span className="brand-mark">T</span><span><strong>tarnam</strong><small>PATHSHALA</small></span></Link><div className="eyebrow"><span className="eyebrow-dot" /> STAFF ACCESS</div><h1>Good to have<br /><em>you back.</em></h1><p>Sign in to manage your quizzes and classrooms.</p><form action={formAction} className="login-form"><label>Email address<input name="email" type="email" autoComplete="username" required placeholder="you@school.org" /></label><label>Password<input name="password" type="password" autoComplete="current-password" required placeholder="Enter your password" /></label>{state.error && <p className="form-error" role="alert">{state.error}</p>}<button className="primary-button login-submit" type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in →"}</button></form><div className="login-foot">Access is provided by your Pathshala administrator.</div></section><aside className="login-aside"><span className="section-kicker">A THOUGHT FOR THE JOURNEY</span><blockquote>“By education, one can attain liberation.”</blockquote><span className="login-quote-credit">A Jain teaching · Learn with intention</span><span className="login-aside-mark">✳</span></aside></main>
-  );
+  return <form action={formAction} className="card flex flex-col gap-4">
+    <label className="block"><span className="field-label">{ts(lang, "loginEmail")}</span>
+      <input className="field" name="email" type="email" inputMode="email" autoComplete="username" required /></label>
+    <label className="block"><span className="field-label">{ts(lang, "loginPassword")}</span>
+      <input className="field" name="password" type="password" autoComplete="current-password" required /></label>
+    {state.error && <p className="err" role="alert">{state.error}</p>}
+    <button className="btn btn-maroon" type="submit" disabled={pending}>{pending ? ts(lang, "loginBusy") : ts(lang, "loginSubmit")}</button>
+    <p className="muted m-0 text-center">{ts(lang, "loginFoot")}</p>
+  </form>;
 }
