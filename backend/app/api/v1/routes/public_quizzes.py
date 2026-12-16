@@ -1,4 +1,6 @@
+import re
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,6 +24,8 @@ from app.services.quiz_timing import quiz_closes_at, quiz_state, quiz_state_sql
 from app.schemas.public import (
     LeaderboardResponse,
     LeaderboardRow,
+    MonthlyLeaderboardResponse,
+    MonthlyLeaderboardRow,
     PublicAttemptCreate,
     PublicAttemptResult,
     PublicClassroom,
@@ -35,6 +39,8 @@ from app.schemas.public import (
 router = APIRouter(prefix="/public/quizzes", tags=["public quizzes"])
 attempts_router = APIRouter(prefix="/public/attempts", tags=["public attempts"])
 classrooms_router = APIRouter(prefix="/public/classrooms", tags=["public classrooms"])
+leaderboard_router = APIRouter(prefix="/public/leaderboard", tags=["public leaderboard"])
+IST = ZoneInfo("Asia/Kolkata")
 
 
 def serialize_quiz(quiz: Quiz, version: QuizVersion, now: datetime, participant_count: int) -> PublicQuiz:
@@ -200,6 +206,82 @@ def read_my_quiz_attempt(
     return attempt_result(db, attempt, session.participant.full_name)
 
 
+def attempt_rank(db: Session, attempt: QuizAttempt) -> int:
+    """Position on the quiz leaderboard (same ordering: score desc, earlier submission first)."""
+    ahead = db.scalar(
+        select(func.count(QuizAttempt.id)).where(
+            QuizAttempt.quiz_id == attempt.quiz_id,
+            (QuizAttempt.score > attempt.score)
+            | ((QuizAttempt.score == attempt.score) & (QuizAttempt.submitted_at < attempt.submitted_at)),
+        )
+    )
+    return (ahead or 0) + 1
+
+
+@leaderboard_router.get("/monthly", response_model=MonthlyLeaderboardResponse)
+def monthly_leaderboard(
+    classroom_id: str | None = Query(default=None, description="A class id or 'public'; omit for all classes."),
+    month: str | None = Query(default=None, description="YYYY-MM (Asia/Kolkata); defaults to the current month."),
+    db: Session = Depends(get_db),
+) -> MonthlyLeaderboardResponse:
+    """Total scores per participant over quizzes that closed and opened in the month. Names and scores only."""
+    now = datetime.now(timezone.utc)
+    if month is None:
+        month = now.astimezone(IST).strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(status_code=422, detail="month must be YYYY-MM.")
+    year, mon = int(month[:4]), int(month[5:])
+    start = datetime(year, mon, 1, tzinfo=IST)
+    end = datetime(year + (mon == 12), mon % 12 + 1, 1, tzinfo=IST)
+    opens_at = func.coalesce(Quiz.starts_at, QuizVersion.published_at)
+    total = func.sum(QuizAttempt.score)
+    statement = (
+        select(
+            Participant.id,
+            Participant.full_name,
+            total.label("total_score"),
+            func.sum(QuizAttempt.question_count).label("total_questions"),
+            func.count(QuizAttempt.id).label("quizzes_taken"),
+        )
+        .join(QuizAttempt, QuizAttempt.participant_id == Participant.id)
+        .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
+        .join(QuizVersion, QuizVersion.id == Quiz.current_version_id)
+        .where(
+            Quiz.is_active.is_(True),
+            Quiz.status.in_({"published", "completed"}),
+            quiz_state_sql(now) == "past",
+            opens_at >= start,
+            opens_at < end,
+        )
+    )
+    if classroom_id == "public":
+        statement = statement.where(Quiz.classroom_id.is_(None))
+    elif classroom_id:
+        try:
+            statement = statement.where(Quiz.classroom_id == UUID(classroom_id))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="classroom_id must be a class id or 'public'.") from None
+    rows = db.execute(
+        statement.group_by(Participant.id, Participant.full_name)
+        .order_by(total.desc(), func.count(QuizAttempt.id).desc(), Participant.full_name.asc())
+        .limit(50)
+    ).all()
+    return MonthlyLeaderboardResponse(
+        month=month,
+        classroom_id=classroom_id,
+        data=[
+            MonthlyLeaderboardRow(
+                rank=index,
+                full_name=row.full_name,
+                total_score=int(row.total_score),
+                total_questions=int(row.total_questions),
+                quizzes_taken=row.quizzes_taken,
+            )
+            for index, row in enumerate(rows, start=1)
+        ],
+    )
+
+
 def attempt_result(db: Session, attempt: QuizAttempt, full_name: str) -> PublicAttemptResult:
     """Answer correctness and explanations are released only once the quiz is past."""
     quiz = db.get(Quiz, attempt.quiz_id)
@@ -241,6 +323,7 @@ def attempt_result(db: Session, attempt: QuizAttempt, full_name: str) -> PublicA
         submitted_at=attempt.submitted_at,
         quiz_status=state,
         answers_released=released,
+        rank=attempt_rank(db, attempt),
         review=review,
     )
 

@@ -78,6 +78,7 @@ class PublicAttemptResult(BaseModel):
     submitted_at: datetime
     quiz_status: str = "active"
     answers_released: bool = False
+    rank: int | None = None
     review: list[PublicQuestion] | None = None
 
 
@@ -91,3 +92,17 @@ class LeaderboardRow(BaseModel):
 
 class LeaderboardResponse(BaseModel):
     data: list[LeaderboardRow]
+
+
+class MonthlyLeaderboardRow(BaseModel):
+    rank: int
+    full_name: str
+    total_score: int
+    total_questions: int
+    quizzes_taken: int
+
+
+class MonthlyLeaderboardResponse(BaseModel):
+    month: str
+    classroom_id: str | None = None
+    data: list[MonthlyLeaderboardRow]

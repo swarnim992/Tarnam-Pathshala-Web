@@ -8,6 +8,7 @@ from app.api.v1.routes.health import router as health_router
 from app.api.v1.routes.quizzes import questions_router, router as quizzes_router, sources_router
 from app.api.v1.routes.public_quizzes import attempts_router as public_attempts_router
 from app.api.v1.routes.public_quizzes import classrooms_router as public_classrooms_router
+from app.api.v1.routes.public_quizzes import leaderboard_router as public_leaderboard_router
 from app.api.v1.routes.public_quizzes import router as public_quizzes_router
 from app.api.v1.routes.students import router as students_router
 from app.api.v1.routes.teachers import router as teachers_router
@@ -37,4 +38,5 @@ app.include_router(students_router, prefix="/api/v1")
 app.include_router(public_quizzes_router, prefix="/api/v1")
 app.include_router(public_attempts_router, prefix="/api/v1")
 app.include_router(public_classrooms_router, prefix="/api/v1")
+app.include_router(public_leaderboard_router, prefix="/api/v1")
 app.include_router(teachers_router, prefix="/api/v1")
