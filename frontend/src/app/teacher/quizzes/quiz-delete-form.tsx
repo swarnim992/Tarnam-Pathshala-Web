@@ -1,6 +1,7 @@
-"use client";
+﻿"use client";
 
 import { deleteQuiz } from "@/app/actions";
+import { ActionSubmitButton } from "@/app/action-submit-button";
 
 export function QuizDeleteForm({ quizId, title }: { quizId: string; title: string }) {
   return (
@@ -13,7 +14,7 @@ export function QuizDeleteForm({ quizId, title }: { quizId: string; title: strin
       }}
     >
       <input type="hidden" name="quiz_id" value={quizId} />
-      <button className="danger-button" type="submit">Delete {title}</button>
+      <ActionSubmitButton className="danger-button" pendingLabel="Deleting quiz...">Delete {title}</ActionSubmitButton>
     </form>
   );
 }
