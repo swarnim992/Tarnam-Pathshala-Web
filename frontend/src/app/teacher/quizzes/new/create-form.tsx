@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAndGenerate } from "@/app/teacher/actions";
+import { GeneratingState } from "./generating-state";
+import { StepBar } from "@/components/step-bar";
+import { SparkleIcon } from "@/components/icons";
 import { TextbookScanner } from "./textbook-scanner";
 import { ts } from "@/lib/i18n/staff";
 import type { Lang } from "@/lib/i18n/config";
@@ -26,14 +29,10 @@ export function CreateForm({ lang, classrooms }: { lang: Lang; classrooms: { id:
     setError(result.error);
   }
 
-  if (busy) return <div className="card card-cream flex flex-col items-center gap-3 text-center" role="status" aria-live="polite">
-    <span className="spin" aria-hidden="true" />
-    <h2 className="text-2xl">{ts(lang, "generating")}</h2>
-    <p className="muted">{ts(lang, "generatingHint")}</p>
-  </div>;
+  if (busy) return <GeneratingState lang={lang} count={count} />;
 
   return <>
-    <span className="step-label self-start">{ts(lang, "step1")}</span>
+    <StepBar label={ts(lang, "step1")} step={1} />
     <section aria-labelledby="cls"><h2 id="cls" className="sh mb-2">{ts(lang, "chooseClass")}</h2>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="cls">
         {chips.map((chip) => <button key={chip.id || "public"} type="button" role="radio" aria-checked={classId === chip.id} className="chip" aria-current={classId === chip.id ? "true" : undefined} onClick={() => setClassId(chip.id)}>{chip.name}</button>)}
@@ -51,6 +50,6 @@ export function CreateForm({ lang, classrooms }: { lang: Lang; classrooms: { id:
       </div>
     </section>
     {error && <p className="err" role="alert">{error}</p>}
-    <button type="button" className="btn" onClick={() => void generate()}>{ts(lang, "generate")}</button>
+    <button type="button" className="btn" onClick={() => void generate()}><SparkleIcon size={24} />{ts(lang, "generate")}</button>
   </>;
 }

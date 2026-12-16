@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { publishDraft, suggestTitle } from "@/app/teacher/actions";
 import { ShareBox } from "@/app/teacher/quiz-controls";
+import { StepBar } from "@/components/step-bar";
+import { SparkleIcon } from "@/components/icons";
 import { ts } from "@/lib/i18n/staff";
 import type { Lang } from "@/lib/i18n/config";
 
@@ -72,8 +74,8 @@ export function PublishClient({ lang, quizId, initialTitle, initialClassId, clas
   const classChips = [{ id: "", name: ts(lang, "public") }, ...classrooms];
 
   return <>
-    <span className="step-label self-start">{ts(lang, "step3")}</span>
-    <section><label htmlFor="title" className="field-label">{ts(lang, "quizTitle")}{suggestion !== null && title === suggestion && <span className="tag ml-2">{ts(lang, "suggested")}</span>}</label>
+    <StepBar label={ts(lang, "step3")} step={3} />
+    <section><label htmlFor="title" className="field-label">{ts(lang, "quizTitle")}{suggestion !== null && title === suggestion && <span className="ai-chip ml-2 align-middle"><SparkleIcon size={16} />{ts(lang, "suggested")}</span>}</label>
       <input id="title" className="field" value={title} maxLength={240} onChange={(event) => setTitle(event.target.value)} />
     </section>
     <section><h2 className="sh mb-2">{ts(lang, "class")}</h2>

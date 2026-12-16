@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { generateOneMore, removeQuestion, saveQuestion, type QuestionsResult } from "@/app/teacher/actions";
+import { StepBar } from "@/components/step-bar";
+import { CheckIcon, SparkleIcon } from "@/components/icons";
 import { ts } from "@/lib/i18n/staff";
 import type { Lang } from "@/lib/i18n/config";
 import type { StaffQuestion } from "@/lib/staff";
@@ -26,7 +28,7 @@ function QuestionForm({ lang, initial, onSave, onCancel, busy }: {
     <label className="field-label">{ts(lang, "question")}<textarea className="field-area !min-h-24" value={text} onChange={(event) => setText(event.target.value)} required maxLength={3000} /></label>
     <fieldset className="flex flex-col gap-2"><legend className="field-label">{ts(lang, "pickCorrect")}</legend>
       {options.map((value, index) => <div key={index} className="flex items-center gap-2.5">
-        <input type="radio" name="correct" className="size-7 shrink-0 accent-[#7A1F1F]" checked={correct === index} onChange={() => setCorrect(index)} aria-label={`${ts(lang, "pickCorrect")} ${letters[index]}`} />
+        <input type="radio" name="correct" className="size-7 shrink-0 accent-[#BE123C]" checked={correct === index} onChange={() => setCorrect(index)} aria-label={`${ts(lang, "pickCorrect")} ${letters[index]}`} />
         <span className="font-bold">{letters[index]}</span>
         <input className="field field-sm" value={value} required maxLength={1000} aria-label={`${ts(lang, "option")} ${letters[index]}`} onChange={(event) => setOptions(options.map((option, i) => i === index ? event.target.value : option))} />
       </div>)}
@@ -57,17 +59,18 @@ export function ReviewClient({ lang, quizId, initialQuestions }: { lang: Lang; q
   }
 
   return <>
-    <span className="step-label self-start">{ts(lang, "step2")}</span>
+    <StepBar label={ts(lang, "step2")} step={2} />
     <div><h1 className="text-[1.75rem]">{questions.length} {ts(lang, "questionsReady")}</h1><p className="muted mt-1">{ts(lang, "reviewHint")}</p></div>
+    {questions.some((q) => q.source_id) && <span className="ai-chip self-start"><SparkleIcon size={16} />{ts(lang, "aiMadeQs")}</span>}
     {error && <p className="err" role="alert">{error}</p>}
     {questions.length === 0 && <p className="card">{ts(lang, "noQuestions")}</p>}
-    {questions.map((question, index) => <article key={question.id} className="card" aria-label={`${ts(lang, "question")} ${index + 1}`}>
-      <h2 className="mb-2 text-xl">{ts(lang, "question")} {index + 1}</h2>
+    {questions.map((question, index) => <article key={question.id} className={`card ${editing === question.id ? "ai-q" : ""}`} aria-label={`${ts(lang, "question")} ${index + 1}`}>
+      <div className="mb-2 flex items-center justify-between gap-2"><h2 className="step-label !text-base">{ts(lang, "question")} {index + 1}</h2>{question.source_id && <span className="ai-chip"><SparkleIcon size={16} />{ts(lang, "aiMade")}</span>}</div>
       {editing === question.id
         ? <QuestionForm lang={lang} initial={question} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={(input) => void run("save", () => saveQuestion(quizId, question.id, input), () => setEditing(null))} />
         : <>
-          <p className="mb-2 text-lg font-semibold leading-snug">{question.question_text}</p>
-          <div>{question.options.map((option, i) => <div key={option.id} className={`opt-row ${option.is_correct ? "correct" : ""}`}><span className="w-8 shrink-0 font-bold">{letters[i]}</span><span className="flex-1">{option.text}</span>{option.is_correct && <span aria-label="✓">✓</span>}</div>)}</div>
+          <p className="mb-3 text-[1.25rem] font-bold leading-snug text-ink [font-family:var(--font-heading)]">{question.question_text}</p>
+          <div className="flex flex-col gap-2">{question.options.map((option, i) => <div key={option.id} className={`opt-row items-center rounded-xl border px-3 py-2 ${option.is_correct ? "correct border-[#9AD3B0] bg-[#E7F5EC]" : "border-[#F1E6D8] bg-white"}`}><span className="w-8 shrink-0 font-bold">{letters[i]}</span><span className="flex-1">{option.text}</span>{option.is_correct && <span aria-label="✓"><CheckIcon size={22} /></span>}</div>)}</div>
           {confirming === question.id
             ? <div className="actions mt-2" role="alertdialog" aria-label={ts(lang, "del")}>
               <span className="font-semibold">{ts(lang, "sure")}</span>

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
+import { SparkleIcon } from "@/components/icons";
 import { SBi } from "@/components/sbi";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
 import { QuizActionButton, ShareToggle } from "@/app/teacher/quiz-controls";
@@ -25,7 +26,7 @@ function Meta({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
 function Row({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
   const draft = quiz.state === "draft";
   return <article className="row-col">
-    <Link href={draft ? `/teacher/quizzes/${quiz.id}/review` : `/teacher/quizzes/${quiz.id}`} className="block text-lg font-bold leading-snug">{quiz.title}</Link>
+    <Link href={draft ? `/teacher/quizzes/${quiz.id}/review` : `/teacher/quizzes/${quiz.id}`} className="block text-[1.25rem] font-semibold leading-snug">{quiz.title}</Link>
     <Meta quiz={quiz} lang={lang} now={now} />
     <div className="actions">
       {quiz.state === "active" && <ShareToggle lang={lang} quizId={quiz.id} title={quiz.title} />}
@@ -58,7 +59,7 @@ async function TeacherHomeContent({ searchParams }: { searchParams: Promise<{ er
   return <>
     <div><h1 className="text-[2rem] leading-tight">{ts(lang, "greeting")}, {first} जी</h1></div>
     
-    <Link href="/teacher/quizzes/new" className="btn"><span><SBi lang={lang} k="newQuiz" /></span></Link>
+    <Link href="/teacher/quizzes/new" className="btn"><SparkleIcon size={24} /><span><SBi lang={lang} k="newQuiz" /></span></Link>
     {(params.error || params.access === "denied" || !result.ok) && <p className="err" role="alert">{!result.ok && result.status === 0 ? ts(lang, "apiDown") : ts(lang, "actionFailed")}</p>}
     <Section k="today" lang={lang} quizzes={by("active")} now={now} />
     {by("active").length === 0 && result.ok && <div className="card"><p className="font-semibold"><SBi lang={lang} k="nothingToday" /></p></div>}
