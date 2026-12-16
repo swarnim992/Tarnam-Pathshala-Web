@@ -41,6 +41,8 @@ export const hi = {
   "nav.help": "सहायता",
   "home.olderUpcoming": "और आने वाली देखें",
   "site.footerTeacher": "अध्यापक लॉगिन",
+  "site.createdBy": "निर्माता",
+  "site.contact": "सहायता या सुझाव के लिए ईमेल करें",
   "nav.textSize": "अक्षर बड़े करें",
   "nav.langLabel": "भाषा बदलें",
   "nav.home": "मुख पृष्ठ",

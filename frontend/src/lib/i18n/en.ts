@@ -42,6 +42,8 @@ export const en: Record<MessageKey, string> = {
   "nav.help": "Help",
   "home.olderUpcoming": "Show more upcoming",
   "site.footerTeacher": "Teacher sign in",
+  "site.createdBy": "Created by",
+  "site.contact": "For help or suggestions, email",
   "nav.textSize": "Larger text",
   "nav.langLabel": "Change language",
   "nav.home": "Home",
