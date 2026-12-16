@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 type Option = { id: string; key: string; text: string; is_correct?: boolean | null };
-type Question = { id: string; question_text: string; options: Option[] };
+type Question = { id: string; question_text: string; explanation?: string | null; options: Option[] };
 
 export function PastQuizQuestions({ questions }: { questions: Question[] }) {
   const [selected, setSelected] = useState<Record<string, string>>({});
@@ -34,6 +34,7 @@ export function PastQuizQuestions({ questions }: { questions: Question[] }) {
             </li>;
           })}
         </ul>
+        {chosenOption && question.explanation && <p className="mt-3 rounded-lg bg-white/70 p-3 text-xs leading-relaxed text-[#4a5568]"><strong>Explanation:</strong> {question.explanation}</p>}
         {chosenOption && chosenOption.is_correct !== true && <p className="mt-3 text-xs font-semibold text-[#c25545]">Not quite — the correct option is highlighted above.</p>}
       </article>;
     }) : <p className="border-y border-[#dcd8ed] py-5 text-sm text-[#687180]">Questions are unavailable right now. Please refresh and try again.</p>}

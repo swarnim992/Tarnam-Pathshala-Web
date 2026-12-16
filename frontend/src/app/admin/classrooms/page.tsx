@@ -54,16 +54,14 @@ async function AdminClassroomsContent({
       errorMessage = "Classroom data could not be loaded. Please refresh or try again later.";
     } else {
       const [classroomList, teacherList] = await Promise.all([
-        classroomResponse.json() as Promise<ApiList<Omit<Classroom, "teachers" | "students">>>,
+        classroomResponse.json() as Promise<ApiList<Omit<Classroom, "teachers">>>,
         teacherResponse.json() as Promise<ApiList<Teacher>>,
       ]);
       teachers = teacherList.data;
       classrooms = await Promise.all(classroomList.data.map(async (classroom) => {
         const detailResponse = await fetch(`${apiBase}/admin/classrooms/${classroom.id}`, { headers, cache: "no-store" });
-        const studentsResponse = await fetch(`${apiBase}/admin/classrooms/${classroom.id}/students`, { headers, cache: "no-store" });
         const detail = detailResponse.ok ? (await detailResponse.json() as ApiEnvelope<Classroom>).data : null;
-        const students = studentsResponse.ok ? (await studentsResponse.json() as ApiList<Classroom["students"][number]>).data : [];
-        return { ...classroom, teachers: detail?.teachers ?? [], students };
+        return { ...classroom, teachers: detail?.teachers ?? [] };
       }));
     }
   } catch (error) {

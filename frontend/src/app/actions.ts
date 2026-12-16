@@ -4,12 +4,11 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { LANG_COOKIE, normalizeLang } from "@/lib/i18n";
 
 export type ActionState = { error?: string };
 export type TextExtractionState = { error?: string; text?: string };
 export type FeedbackState = { error?: string; success?: string };
-export type StudentOtpState = { error?: string; phone?: string; claimCode?: string };
-export type StudentEnrollmentState = { error?: string; fullName?: string; claimCode?: string };
 
 async function revokeAndClearStudentSession() {
   const cookieStore = await cookies();
@@ -184,41 +183,6 @@ export async function updateClassroom(formData: FormData): Promise<void> {
   redirect("/admin/classrooms?saved=1");
 }
 
-export async function enrollStudent(_previous: StudentEnrollmentState, formData: FormData): Promise<StudentEnrollmentState> {
-  const token = await getAdminAccessToken();
-  const classroomId = String(formData.get("classroom_id") ?? "");
-  const fullName = String(formData.get("full_name") ?? "").trim();
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBase()}/admin/classrooms/${classroomId}/students`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name: fullName }),
-      cache: "no-store",
-    });
-  } catch {
-    return { error: "The API is unavailable. The student was not enrolled.", fullName };
-  }
-  if (!response.ok) return { error: "Could not enroll this student. Check the name and try again.", fullName };
-  const result = await response.json() as { claim_code: string };
-  revalidatePath("/admin/classrooms");
-  return { fullName, claimCode: result.claim_code };
-}
-
-export async function endStudentMembership(formData: FormData): Promise<void> {
-  const token = await getAdminAccessToken();
-  const classroomId = String(formData.get("classroom_id") ?? "");
-  const participantId = String(formData.get("participant_id") ?? "");
-  const response = await fetch(`${getApiBase()}/admin/classrooms/${classroomId}/students/${participantId}/end-membership`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!response.ok) redirect("/admin/classrooms?error=end-membership");
-  revalidatePath("/admin/classrooms");
-  redirect("/admin/classrooms?saved=1");
-}
-
 function getApiBase() {
   return process.env.BACKEND_API_URL ?? "http://localhost:8000/api/v1";
 }
@@ -240,67 +204,6 @@ export async function extractSourceText(_previous: TextExtractionState, formData
   } catch {
     return { error: "The API is unavailable. Your photo was not processed." };
   }
-}
-
-export async function sendStudentOtp(_previous: StudentOtpState, formData: FormData): Promise<StudentOtpState> {
-  const phone = String(formData.get("phone") ?? "").trim();
-  const claimCode = String(formData.get("claim_code") ?? "").trim().toUpperCase();
-  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return { error: "Enter a valid phone number in international format, including country code." };
-  if (claimCode && !/^[0-9A-F]{16}$/.test(claimCode)) return { error: "The roster code should contain 16 letters or numbers." };
-  try {
-    const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.signInWithOtp({ phone });
-    if (error) return { error: "We could not send a code. Check the number or try again shortly." };
-  } catch {
-    return { error: "Phone sign-in is not available right now. Please try again later." };
-  }
-  return { phone, claimCode };
-}
-
-export async function verifyStudentOtp(_previous: StudentOtpState, formData: FormData): Promise<StudentOtpState> {
-  const phone = String(formData.get("phone") ?? "").trim();
-  const claimCode = String(formData.get("claim_code") ?? "").trim().toUpperCase();
-  const otp = String(formData.get("otp") ?? "").trim();
-  if (!/^\+[1-9]\d{7,14}$/.test(phone) || !/^\d{6,8}$/.test(otp)) return { error: "Enter the verification code sent to your phone.", phone, claimCode };
-  let supabase;
-  try {
-    supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.auth.verifyOtp({ phone, token: otp, type: "sms" });
-    if (error || !data.session) return { error: "That verification code is invalid or expired. Request a new one and try again.", phone, claimCode };
-    const endpoint = claimCode ? "/students/claim" : "/students/session";
-    const response = await fetch(`${getApiBase()}${endpoint}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${data.session.access_token}`, "Content-Type": "application/json" },
-      ...(claimCode ? { body: JSON.stringify({ claim_code: claimCode }) } : {}),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      await supabase.auth.signOut();
-      if (response.status === 400) return { error: "That roster code is invalid, expired, or already used.", phone, claimCode };
-      if (response.status === 404) return { error: "No verified student profile is linked to this phone. Use your one-time roster code first.", phone };
-      if (response.status === 409) return { error: "This phone is already linked to a different student profile. Contact an administrator.", phone, claimCode };
-      return { error: "We could not finish student sign-in. Please try again or contact an administrator.", phone, claimCode };
-    }
-    const result = await response.json() as { session_token: string };
-    await revokeAndClearStudentSession();
-    const cookieStore = await cookies();
-    cookieStore.set("student_session", result.session_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 30,
-    });
-    await supabase.auth.signOut();
-  } catch {
-    return { error: "Student sign-in is unavailable right now. Please try again." , phone, claimCode };
-  }
-  redirect("/student");
-}
-
-export async function logoutStudent(): Promise<void> {
-  await revokeAndClearStudentSession();
-  redirect("/student/login");
 }
 
 export async function signIn(_previous: ActionState, formData: FormData): Promise<ActionState> {
@@ -338,6 +241,22 @@ export async function signOut() {
   redirect("/login");
 }
 
+function quizDetailsFromForm(formData: FormData) {
+  const startsAt = String(formData.get("starts_at") ?? "");
+  const duration = Number(formData.get("duration_minutes"));
+  return {
+    classroom_id: String(formData.get("classroom_id") ?? "") || null,
+    starts_at: startsAt ? new Date(`${startsAt}:00+05:30`).toISOString() : null,
+    duration_minutes: Number.isInteger(duration) && duration > 0 ? duration : null,
+  };
+}
+
+export async function setLanguage(formData: FormData): Promise<void> {
+  const lang = normalizeLang(String(formData.get("lang") ?? ""));
+  (await cookies()).set(LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+  revalidatePath("/", "layout");
+}
+
 export async function createQuizDraft(_previous: ActionState, formData: FormData): Promise<ActionState> {
   const token = await getAccessToken();
   let response: Response;
@@ -350,7 +269,7 @@ export async function createQuizDraft(_previous: ActionState, formData: FormData
         description: String(formData.get("description") ?? "").trim() || null,
         language: String(formData.get("language") ?? "hi"),
         chapter: String(formData.get("chapter") ?? "").trim() || null,
-        starts_at: (() => { const value = String(formData.get("starts_at") ?? ""); return value ? new Date(`${value}:00+05:30`).toISOString() : null; })(),
+        ...quizDetailsFromForm(formData),
       }),
       cache: "no-store",
     });
@@ -358,12 +277,54 @@ export async function createQuizDraft(_previous: ActionState, formData: FormData
     return { error: "The API is unavailable. Start the FastAPI server and try again." };
   }
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) return { error: "Your teacher profile is not active yet. Ask an administrator to provision your account." };
-    if (response.status === 422) return { error: "Add a title and choose English or Hindi." };
+    if (response.status === 403) return { error: "You are not assigned to that class. Choose another class or Public." };
+    if (response.status === 401) return { error: "Your teacher profile is not active yet. Ask an administrator to provision your account." };
+    if (response.status === 422) return { error: "Add a title, choose English or Hindi, and check the class and duration." };
     return { error: "We could not save this draft. Please try again." };
   }
   const result = await response.json() as { data: { id: string } };
   redirect(`/teacher/quizzes/${result.data.id}`);
+}
+
+export async function updateQuizDetails(formData: FormData): Promise<void> {
+  const quizId = String(formData.get("quiz_id") ?? "");
+  const quizVersion = Number(formData.get("quiz_version"));
+  if (!quizId || !Number.isInteger(quizVersion) || quizVersion < 1) redirect("/teacher");
+  const token = await getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBase()}/quizzes/${quizId}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ version: quizVersion, ...quizDetailsFromForm(formData) }),
+      cache: "no-store",
+    });
+  } catch {
+    redirect(`/teacher/quizzes/${quizId}?error=details`);
+  }
+  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=details`);
+  revalidatePath(`/teacher/quizzes/${quizId}`);
+  redirect(`/teacher/quizzes/${quizId}?saved=details`);
+}
+
+export async function startQuizNow(formData: FormData): Promise<void> {
+  const quizId = String(formData.get("quiz_id") ?? "");
+  if (!quizId) redirect("/teacher");
+  const token = await getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBase()}/quizzes/${quizId}/start`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+  } catch {
+    redirect(`/teacher/quizzes/${quizId}?error=start`);
+  }
+  if (!response.ok) redirect(`/teacher/quizzes/${quizId}?error=start`);
+  revalidatePath("/");
+  revalidatePath(`/quizzes/${quizId}`);
+  redirect(`/teacher/quizzes/${quizId}?started=1`);
 }
 
 export async function saveQuestionDraft(_previous: ActionState, formData: FormData): Promise<ActionState> {

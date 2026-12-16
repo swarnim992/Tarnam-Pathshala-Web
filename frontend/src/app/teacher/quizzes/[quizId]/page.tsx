@@ -4,11 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
+import { getTaggableClassrooms } from "@/lib/classrooms";
 import { QuizEditor, type EditorQuestion, type EditorQuiz, type EditorSource } from "./quiz-editor";
 
 type ApiEnvelope<T> = { data: T };
 
-type QuizDetailPageProps = { params: Promise<{ quizId: string }>; searchParams: Promise<{ saved?: string; deleted?: string; generated?: string; source?: string; published?: string; ended?: string; error?: string }> };
+type QuizDetailPageProps = { params: Promise<{ quizId: string }>; searchParams: Promise<{ started?: string; saved?: string; deleted?: string; generated?: string; source?: string; published?: string; ended?: string; error?: string }> };
 
 export default function QuizDetailPage(props: QuizDetailPageProps) {
   return <Suspense fallback={<TeacherContentLoading label="your quiz" />}><QuizDetailContent {...props} /></Suspense>;
@@ -48,6 +49,7 @@ async function QuizDetailContent({ params, searchParams }: QuizDetailPageProps) 
   const { data: quiz } = await quizResponse.json() as ApiEnvelope<EditorQuiz>;
   const { data: questions } = await questionsResponse.json() as ApiEnvelope<EditorQuestion[]>;
   const { data: sources } = await sourcesResponse.json() as ApiEnvelope<EditorSource[]>;
-  const notice = notices.ended ? "The quiz is now closed. Its public leaderboard remains available." : notices.published ? "This quiz is published as an immutable version." : notices.generated ? `${notices.generated} AI-assisted question drafts were added. Review every question and answer before publishing.` : notices.source === "added" ? "Your source text is saved." : notices.source === "deleted" ? "The source was removed." : notices.saved ? "Your question is saved." : notices.deleted ? "The question was removed." : notices.error === "publish" ? "The quiz could not be published. Add at least one valid question, then reload and try again." : notices.error === "end" ? "The quiz could not be ended. It may already be closed or not yet open." : notices.error ? "The requested change could not be saved." : undefined;
-  return <QuizEditor quiz={quiz} questions={questions} sources={sources} notice={notice} />;
+  const notice = notices.started ? "The quiz is now open to participants." : notices.saved === "details" ? "Quiz details saved." : notices.ended ? "The quiz is now closed. Its public leaderboard remains available." : notices.published ? "This quiz is published as an immutable version." : notices.generated ? `${notices.generated} AI-assisted question drafts were added. Review every question and answer before publishing.` : notices.source === "added" ? "Your source text is saved." : notices.source === "deleted" ? "The source was removed." : notices.saved ? "Your question is saved." : notices.deleted ? "The question was removed." : notices.error === "publish" ? "The quiz could not be published. Add at least one valid question, then reload and try again." : notices.error === "details" ? "Quiz details could not be saved. Check the class and duration." : notices.error === "start" ? "The quiz could not be started. It may already be open." : notices.error === "end" ? "The quiz could not be ended. It may already be closed or not yet open." : notices.error ? "The requested change could not be saved." : undefined;
+  const classrooms = quiz.status === "draft" ? await getTaggableClassrooms() : [];
+  return <QuizEditor quiz={quiz} questions={questions} sources={sources} classrooms={classrooms} notice={notice} />;
 }

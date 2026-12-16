@@ -13,12 +13,11 @@ export function AdminWorkspaceShell({ children, adminName }: { children: React.R
   const [pending, startTransition] = useTransition();
   const tab = searchParams.get("tab") ?? "classrooms";
   const current = pathname.startsWith("/admin/settings") ? "settings" : tab;
-  const title = current === "teachers" ? "Teaching team" : current === "students" ? "Students" : current === "settings" ? "Settings" : "Classrooms";
+  const title = current === "teachers" ? "Teaching team" : current === "settings" ? "Settings" : "Classrooms";
   const initials = adminName.split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase();
   const items = [
     { id: "classrooms", label: "Classrooms", href: "/admin/classrooms?tab=classrooms", icon: "⌂" },
     { id: "teachers", label: "Teaching team", href: "/admin/classrooms?tab=teachers", icon: "♙" },
-    { id: "students", label: "Students", href: "/admin/classrooms?tab=students", icon: "☻" },
     { id: "settings", label: "Settings", href: "/admin/settings", icon: "⚙" },
   ];
   const navigate = (href: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {

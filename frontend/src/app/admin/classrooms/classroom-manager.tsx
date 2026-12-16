@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { createClassroom, createTeacher, resetTeacherPassword, updateClassroom, assignClassroomTeacher, revokeClassroomTeacher, archiveClassroom, enrollStudent, endStudentMembership, type FeedbackState, type StudentEnrollmentState } from "@/app/actions";
+import { createClassroom, createTeacher, resetTeacherPassword, updateClassroom, assignClassroomTeacher, revokeClassroomTeacher, archiveClassroom, type FeedbackState } from "@/app/actions";
 
 export type Teacher = { id: string; full_name: string; email: string | null; role: "teacher" | "super_admin" };
 export type Classroom = {
@@ -14,28 +14,9 @@ export type Classroom = {
   created_at: string;
   updated_at: string;
   teachers: { teacher: Teacher; assigned_at: string; status: string }[];
-  students: { participant_id: string; full_name: string; joined_at: string; status: string; identity_verified: boolean }[];
 };
 
 const inputClass = "w-full rounded-lg border border-[#dfe6df] bg-white px-3 py-2.5 text-sm text-[#26342e] outline-none transition focus:border-[#66836c] focus:ring-2 focus:ring-[#66836c]/15";
-
-function StudentEnrollmentForm({ classroomId }: { classroomId: string }) {
-  const [state, action, pending] = useActionState<StudentEnrollmentState, FormData>(enrollStudent, {});
-  return <>
-    <form action={action} className="flex flex-col gap-2 sm:flex-row">
-      <input type="hidden" name="classroom_id" value={classroomId} />
-      <label className="sr-only" htmlFor={`student-name-${classroomId}`}>Student full name</label>
-      <input id={`student-name-${classroomId}`} className={inputClass} name="full_name" placeholder="Student full name" required maxLength={200} />
-      <button disabled={pending} className="shrink-0 rounded-lg border border-[#d8e2d8] bg-[#f5f8f3] px-4 py-2.5 text-xs font-semibold text-[#45684f] hover:bg-[#edf4eb] disabled:opacity-60">{pending ? "Enrolling…" : "Enroll student"}</button>
-    </form>
-    {state.error && <p role="alert" className="mt-2 text-xs text-[#8f4d39]">{state.error}</p>}
-    {state.claimCode && <div role="status" className="mt-3 rounded-lg border border-[#eadfc9] bg-[#fffaf0] p-3">
-      <strong className="block text-xs text-[#654f2f]">Give {state.fullName} this one-time claim code</strong>
-      <code className="mt-2 block select-all rounded bg-white px-3 py-2 text-center font-mono text-lg font-bold tracking-[.16em] text-[#355d49]">{state.claimCode}</code>
-      <p className="mt-2 text-[10px] leading-relaxed text-[#806c4d]">This code is shown only now and expires in 30 days. The student must also verify their own phone by SMS. Don’t post the code publicly.</p>
-    </div>}
-  </>;
-}
 
 function TeacherCreateForm() {
   const [state, action, pending] = useActionState<FeedbackState, FormData>(createTeacher, {});
@@ -80,7 +61,7 @@ export function ClassroomManager({
   saved: boolean;
   tab: string;
 }) {
-  const activeTab = ["classrooms", "teachers", "students"].includes(tab) ? tab : "classrooms";
+  const activeTab = ["classrooms", "teachers"].includes(tab) ? tab : "classrooms";
   const [query, setQuery] = useState("");
   const visibleClassrooms = classrooms.filter((classroom) =>
     `${classroom.name} ${classroom.academic_session ?? ""}`.toLowerCase().includes(query.toLowerCase()),
@@ -91,8 +72,6 @@ export function ClassroomManager({
     revoke: "Could not remove the teacher assignment. Refresh and try again.",
     archive: "Could not archive this classroom. Refresh and try again.",
     update: "Could not save the classroom details. Check the fields and try again.",
-    enroll: "Could not add this student. Check the name and try again.",
-    "end-membership": "Could not end this membership. Refresh and try again.",
   };
 
   return (
@@ -100,8 +79,8 @@ export function ClassroomManager({
           <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
             <div>
               <div className="text-[10px] font-bold tracking-[.17em] text-[#718077]">ADMIN WORKSPACE</div>
-              <h1 className="mt-3 text-[clamp(31px,3vw,38px)] font-semibold tracking-tight">{activeTab === "teachers" ? "Teaching team" : activeTab === "students" ? "Student roster" : "Classrooms"}</h1>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#838b85]">{activeTab === "teachers" ? "Manage teaching accounts, access, and classroom assignments." : activeTab === "students" ? "Review classroom rosters and manage student membership." : "Create and organize cohorts, then manage their teaching teams and rosters."}</p>
+              <h1 className="mt-3 text-[clamp(31px,3vw,38px)] font-semibold tracking-tight">{activeTab === "teachers" ? "Teaching team" : "Classes"}</h1>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#838b85]">{activeTab === "teachers" ? "Manage teaching accounts, access, and classroom assignments." : "Create classes and assign their teachers. Teachers can tag quizzes with the classes they teach."}</p>
             </div>
           </div>
 
@@ -116,7 +95,7 @@ export function ClassroomManager({
                 <h2 className="text-base font-semibold">Active classrooms</h2>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <label className="relative block sm:w-64"><span className="sr-only">Search classrooms</span><span className="absolute left-3 top-2.5 text-[#929990]">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search classrooms" className={`${inputClass} pl-9`} /></label>
-                  {activeTab === "classrooms" && <details className="relative"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-center rounded-lg bg-[#5262b8] px-4 text-xs font-semibold text-white hover:bg-[#414f9b]">+ New classroom</summary><section className="absolute right-0 z-10 mt-2 w-[min(440px,calc(100vw-2rem))] rounded-2xl border border-[#dedbea] bg-white p-5 shadow-xl"><h3 className="text-base font-semibold">Create a classroom</h3><p className="mt-1 text-xs text-[#838b85]">Set up a cohort, then add its teaching team and students.</p><form action={createClassroom} className="mt-4 grid gap-3"><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Classroom name<input className={inputClass} name="name" placeholder="e.g. Level 1" required maxLength={200} /></label><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Academic session <span className="font-normal text-[#929990]">Optional</span><input className={inputClass} name="academic_session" placeholder="e.g. 2026–27" maxLength={100} /></label><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Description <span className="font-normal text-[#929990]">Optional</span><textarea className={`${inputClass} resize-y`} name="description" rows={3} placeholder="A short note about this cohort" maxLength={4000} /></label><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Display order<input className={inputClass} name="display_order" type="number" min="0" defaultValue="0" /></label><button className="rounded-lg bg-[#5262b8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#414f9b]">Create classroom</button></form></section></details>}
+                  {activeTab === "classrooms" && <details className="relative"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-center rounded-lg bg-[#5262b8] px-4 text-xs font-semibold text-white hover:bg-[#414f9b]">+ New classroom</summary><section className="absolute right-0 z-10 mt-2 w-[min(440px,calc(100vw-2rem))] rounded-2xl border border-[#dedbea] bg-white p-5 shadow-xl"><h3 className="text-base font-semibold">Create a classroom</h3><p className="mt-1 text-xs text-[#838b85]">Set up a class (for example बाल वर्ग), then assign its teachers.</p><form action={createClassroom} className="mt-4 grid gap-3"><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Classroom name<input className={inputClass} name="name" placeholder="e.g. Level 1" required maxLength={200} /></label><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Academic session <span className="font-normal text-[#929990]">Optional</span><input className={inputClass} name="academic_session" placeholder="e.g. 2026–27" maxLength={100} /></label><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Description <span className="font-normal text-[#929990]">Optional</span><textarea className={`${inputClass} resize-y`} name="description" rows={3} placeholder="A short note about this cohort" maxLength={4000} /></label><label className="grid gap-1.5 text-xs font-semibold text-[#59655d]">Display order<input className={inputClass} name="display_order" type="number" min="0" defaultValue="0" /></label><button className="rounded-lg bg-[#5262b8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#414f9b]">Create classroom</button></form></section></details>}
                 </div>
               </div>
               <div className="grid gap-3">
@@ -143,16 +122,6 @@ export function ClassroomManager({
                       <div className="mb-3 flex items-center justify-between"><span className="text-[10px] font-bold tracking-[.13em] text-[#89928b]">TEACHING TEAM</span><span className="rounded-full bg-[#f3f6f2] px-2.5 py-1 text-[10px] text-[#647169]">{classroom.teachers.length}</span></div>
                       {classroom.teachers.length ? <ul className="mb-4 grid gap-2 sm:grid-cols-2">{classroom.teachers.map((assignment) => <li key={assignment.teacher.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f8faf7] px-3 py-2"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#e4ede5] text-[10px] font-bold text-[#46644f]">{assignment.teacher.full_name.split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span><span className="min-w-0 flex-1 truncate text-xs font-medium">{assignment.teacher.full_name}</span><form action={revokeClassroomTeacher}><input type="hidden" name="classroom_id" value={classroom.id} /><input type="hidden" name="teacher_id" value={assignment.teacher.id} /><button className="rounded px-1.5 py-1 text-[10px] text-[#879188] hover:bg-white hover:text-[#8a5a47]" aria-label={`Remove ${assignment.teacher.full_name}`}>Remove</button></form></li>)}</ul> : <p className="mb-3 text-xs text-[#929990]">No teachers assigned yet.</p>}
                       {available.length > 0 ? <form action={assignClassroomTeacher} className="flex flex-col gap-2 sm:flex-row"><input type="hidden" name="classroom_id" value={classroom.id} /><select name="teacher_id" className={inputClass} defaultValue="" required><option value="" disabled>Select a teacher or admin</option>{available.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name}{teacher.role === "super_admin" ? " (admin)" : ""}{teacher.email ? ` · ${teacher.email}` : ""}</option>)}</select><button className="shrink-0 rounded-lg bg-[#355d49] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#294b39]">Assign teacher</button></form> : teachers.length === 0 ? <p className="text-xs text-[#929990]">No active teaching accounts are available to assign.</p> : <p className="text-xs text-[#929990]">All active teaching accounts are assigned.</p>}
-                    </div>}
-                    {activeTab !== "classrooms" && <div className="mt-5 border-t border-[#eef1ed] pt-4">
-                      <details>
-                        <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-[#59655d]"><span>Student roster</span><span className="rounded-full bg-[#f3f6f2] px-2.5 py-1 text-[10px] font-normal text-[#647169]">{classroom.students.length}</span></summary>
-                        <div className="mt-3">
-                          {classroom.students.length ? <ul className="mb-3 divide-y divide-[#eef1ed] rounded-lg border border-[#edf0ec]">{classroom.students.map((student) => <li key={student.participant_id} className="flex items-center gap-3 px-3 py-2.5"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#f3f0e8] text-[10px] font-bold text-[#9d7849]">{student.full_name.slice(0, 1).toUpperCase()}</span><span className="min-w-0 flex-1"><strong className="block truncate text-xs font-medium">{student.full_name}</strong><small className="text-[10px] text-[#929990]">{student.identity_verified ? "Verified" : "Roster only · not verified"}</small></span><form action={endStudentMembership} onSubmit={(event) => { if (!window.confirm(`End ${student.full_name}’s membership in ${classroom.name}?`)) event.preventDefault(); }}><input type="hidden" name="classroom_id" value={classroom.id} /><input type="hidden" name="participant_id" value={student.participant_id} /><button className="rounded px-2 py-1 text-[10px] text-[#879188] hover:bg-[#fff6f2] hover:text-[#8a5a47]">End</button></form></li>)}</ul> : <p className="mb-3 text-xs text-[#929990]">No students enrolled yet.</p>}
-                          <StudentEnrollmentForm classroomId={classroom.id} />
-                          <p className="mt-2 text-[10px] leading-relaxed text-[#929990]">Until the student claims this record by phone verification and one-time code, it remains an unverified roster record with no result access.</p>
-                        </div>
-                      </details>
                     </div>}
                   </article>;
                 })}

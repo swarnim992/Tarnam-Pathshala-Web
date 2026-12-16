@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getTaggableClassrooms } from "@/lib/classrooms";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
 
 export default function NewQuizPage() {
@@ -19,5 +20,6 @@ async function NewQuizContent() {
     redirect("/login?setup=1");
   }
   const { QuizDraftForm } = await import("./quiz-draft-form");
-  return <QuizDraftForm />;
+  const classrooms = await getTaggableClassrooms();
+  return <QuizDraftForm classrooms={classrooms} />;
 }

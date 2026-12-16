@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
 import { QuizDeleteForm } from "@/app/teacher/quizzes/quiz-delete-form";
 
-type Quiz = { id: string; title: string; language: string; chapter: string | null; status: string; updated_at: string };
+type Quiz = { id: string; title: string; language: string; chapter: string | null; status: string; state?: string; classroom_name?: string | null; updated_at: string };
 
 async function QuizzesContent() {
   await io();
@@ -24,13 +24,13 @@ async function QuizzesContent() {
     if (response.ok) quizzes = (await response.json() as { data: Quiz[] }).data;
     else error = "Quizzes could not be loaded. Please refresh or try again later.";
   } catch { error = "The API is not connected. Start FastAPI and try again."; }
-  const formatDate = (value: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+  const formatDate = (value: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(value));
 
   return <>
     <section className="section-heading"><div><div className="section-kicker">YOUR LIBRARY</div><h2>My quizzes</h2></div><Link className="primary-button" href="/teacher/quizzes/new"><span>＋</span> Create a quiz</Link></section>
     {error && <p className="api-notice">{error}</p>}
     <section className="quiz-list" aria-label="All quizzes">
-      {quizzes.length === 0 && !error ? <div className="empty-quizzes"><span>✳</span><strong>No quizzes in your library yet</strong><p>Create a draft to begin building your first source-grounded quiz.</p><Link className="text-link" href="/teacher/quizzes/new">Create your first quiz →</Link></div> : quizzes.map((quiz, index) => <article className="quiz-row" key={quiz.id}><span className={`quiz-art ${["mint", "peach", "lavender"][index % 3]}`}><span>{["❋", "अ", "☼"][index % 3]}</span></span><div className="quiz-details"><h3><Link className="quiz-title-link" href={`/teacher/quizzes/${quiz.id}`}>{quiz.title}</Link></h3><p>{quiz.chapter ? `${quiz.chapter} · ` : ""}{quiz.language === "hi" ? "Hindi" : "English"}</p></div><div className="quiz-meta"><span className={`status-pill ${quiz.status === "published" ? "published" : quiz.status === "completed" ? "completed" : "draft"}`}><i />{quiz.status}</span></div><span className="quiz-updated">{formatDate(quiz.updated_at)}</span></article>)}
+      {quizzes.length === 0 && !error ? <div className="empty-quizzes"><span>✳</span><strong>No quizzes in your library yet</strong><p>Create a draft to begin building your first source-grounded quiz.</p><Link className="text-link" href="/teacher/quizzes/new">Create your first quiz →</Link></div> : quizzes.map((quiz, index) => <article className="quiz-row" key={quiz.id}><span className={`quiz-art ${["mint", "peach", "lavender"][index % 3]}`}><span>{["❋", "अ", "☼"][index % 3]}</span></span><div className="quiz-details"><h3><Link className="quiz-title-link" href={`/teacher/quizzes/${quiz.id}`}>{quiz.title}</Link></h3><p>{quiz.classroom_name ?? "सभी के लिए / Public"} · {quiz.chapter ? `${quiz.chapter} · ` : ""}{quiz.language === "hi" ? "Hindi" : "English"}</p></div><div className="quiz-meta"><span className={`status-pill ${quiz.status === "draft" ? "draft" : (quiz.state ?? quiz.status) === "past" || quiz.status === "completed" ? "completed" : "published"}`}><i />{quiz.status === "draft" ? "draft" : quiz.state ?? quiz.status}</span></div><span className="quiz-updated">{formatDate(quiz.updated_at)}</span></article>)}
     </section>
     {quizzes.length > 0 && <section className="mt-4 space-y-2" aria-label="Quiz deletion"><h3>Manage quizzes</h3>{quizzes.map((quiz) => <QuizDeleteForm key={`delete-${quiz.id}`} quizId={quiz.id} title={quiz.title} />)}</section>}
   </>;
