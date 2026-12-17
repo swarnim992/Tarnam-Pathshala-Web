@@ -1,4 +1,7 @@
+"""Unit tests for the agentic quiz generator. No database needed: run with --noconftest."""
+
 import json
+import random
 import threading
 
 import httpx
@@ -11,16 +14,19 @@ lock = threading.Lock()
 sleeps: list[float] = []
 
 
-def make_question(text: str, correct_count: int = 1) -> dict:
+def make_question(text: str, correct_count: int = 1, answer: str | None = None) -> dict:
     return {
         "question_text": text,
         "explanation": "because",
-        "options": [{"key": key, "text": f"opt{key}", "is_correct": n < correct_count} for n, key in enumerate("ABCD")],
+        "options": [
+            {"key": key, "text": (answer if n == 0 and answer else f"{text} opt{key}"), "is_correct": n < correct_count}
+            for n, key in enumerate("ABCD")
+        ],
     }
 
 
-def completion(questions: list[dict], status: int = 200, headers: dict | None = None) -> httpx.Response:
-    body = {"choices": [{"message": {"content": json.dumps({"questions": questions})}, "finish_reason": "stop"}], "usage": {}}
+def reply(data: dict, status: int = 200, headers: dict | None = None) -> httpx.Response:
+    body = {"choices": [{"message": {"content": json.dumps(data, ensure_ascii=False)}, "finish_reason": "stop"}], "usage": {}}
     return httpx.Response(status, json=body, headers=headers or {}, request=httpx.Request("POST", "http://x/chat/completions"))
 
 
@@ -28,8 +34,33 @@ def error(status: int, headers: dict | None = None) -> httpx.Response:
     return httpx.Response(status, json={"error": {}}, headers=headers or {}, request=httpx.Request("POST", "http://x"))
 
 
-def payload(request):
+def payload(request: dict) -> dict:
     return json.loads(request["messages"][1]["content"])
+
+
+TOPICS = ["jiva", "ajiva", "asrava", "bandha", "samvara", "nirjara", "moksha", "ahimsa", "satya", "achaurya",
+          "brahmacharya", "aparigraha", "trasa", "sthavara", "dravya", "ratnatraya", "upayoga", "indriya", "sanjni", "kala"]
+
+
+def plan_reply(count: int, types: list[str] | None = None, difficulty: list[str] | None = None) -> httpx.Response:
+    slots = [
+        {"id": i + 1, "type": (types or ["classification"])[i % len(types or ["classification"])],
+         "difficulty": (difficulty or ["medium"])[i % len(difficulty or ["medium"])], "point": f"point {i}", "angle": "a"}
+        for i in range(count)
+    ]
+    return reply({"teachable_points": ["x"], "slots": slots})
+
+
+def write_reply(request: dict, prefix: str = "") -> httpx.Response:
+    p = payload(request)
+    return reply({"questions": [
+        {"slot_id": s["id"], **make_question(f"{prefix}Question on {TOPICS[(s['id'] - 1) % len(TOPICS)]} number {s['id']}")}
+        for s in p["slots"]
+    ]})
+
+
+def keep_all(request: dict) -> httpx.Response:
+    return reply({"reviews": []})
 
 
 @pytest.fixture
@@ -38,117 +69,220 @@ def env(monkeypatch):
     monkeypatch.setattr(qg, "get_settings", lambda: settings)
     sleeps.clear()
     monkeypatch.setattr(qg.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(qg, "_rng", random.Random(7))
     return settings, []
 
 
-def install(monkeypatch, env, responder):
-    """responder(request_json, call_number) -> httpx.Response. Records every call."""
+def install(monkeypatch, env, plan=None, write=None, review=None):
+    """Route each call by its agent ('task'). Each handler gets (request_json, call_number_for_that_agent)."""
     calls = env[1]
+    counters = {"plan": 0, "write": 0, "review": 0}
+    handlers = {
+        "plan": plan or (lambda req, n: plan_reply(payload(req)["required_question_count"])),
+        "write": write or (lambda req, n: write_reply(req)),
+        "review": review or (lambda req, n: keep_all(req)),
+    }
 
     def fake_post(url, headers=None, json=None, timeout=None):
+        task = payload(json)["task"]
         with lock:
-            calls.append({"json": json, "timeout": timeout})
-            number = len(calls)
-        return responder(json, number)
+            counters[task] += 1
+            number = counters[task]
+            calls.append({"task": task, "json": json, "timeout": timeout})
+        return handlers[task](json, number)
 
     monkeypatch.setattr(qg.httpx, "post", fake_post)
 
 
-def run(count):
-    return qg.generate_questions(title="t", chapter=None, language="hi", source_text="src", count=count)
+def tasks(env) -> list[str]:
+    return [c["task"] for c in env[1]]
 
 
-def unique_questions(prefix: str, n: int) -> list[dict]:
-    return [make_question(f"{prefix} question about topic number {i} {prefix * 3}") for i in range(n)]
+def run(count, existing=None):
+    return qg.generate_questions(title="t", chapter=None, language="hi", source_text="src", count=count, existing_questions=existing)
 
 
-def test_twenty_with_batch_ten_is_two_parallel_calls_with_focus(monkeypatch, env):
-    def responder(request, number):
-        focus = payload(request)["batch_focus"]
-        return completion(unique_questions("alpha" if "batch 1 of 2" in focus else "omega", 10))
-
-    install(monkeypatch, env, responder)
-    result = run(20)
-    assert len(result) == 20
-    calls = env[1]
-    assert len(calls) == 2
-    assert sorted(payload(c["json"])["batch_focus"][:23] for c in calls) == ["This is batch 1 of 2; f", "This is batch 2 of 2; f"]
-    assert all(payload(c["json"])["required_question_count"] == 10 for c in calls)
+# ------------------------------------------------------------ pipeline shape
 
 
-def test_seven_questions_with_batch_five_split_four_and_three(env, monkeypatch):
-    env[0].quiz_ai_batch_size = 5
-    install(monkeypatch, env, lambda req, n: completion(unique_questions(f"call{n}", payload(req)["required_question_count"])))
-    assert len(run(7)) == 7
-    assert sorted(payload(c["json"])["required_question_count"] for c in env[1]) == [3, 4]
+def test_ten_questions_plan_then_parallel_writers_then_review(monkeypatch, env):
+    install(monkeypatch, env)
+    result = run(10)
+    assert len(result) == 10
+    assert tasks(env)[0] == "plan" and tasks(env)[-1] == "review"
+    writes = [c for c in env[1] if c["task"] == "write"]
+    assert sorted(len(payload(c["json"])["slots"]) for c in writes) == [2, 2, 3, 3]
+    assert len(writes) == 4
 
 
-def test_single_batch_has_no_focus(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: completion(unique_questions("solo", 5)))
-    run(5)
-    assert "batch_focus" not in payload(env[1][0]["json"])
-    assert env[1][0]["json"]["max_tokens"] == 8192
+def test_writer_gets_other_points_to_avoid_overlap(monkeypatch, env):
+    install(monkeypatch, env)
+    run(6)
+    for call in (c for c in env[1] if c["task"] == "write"):
+        p = payload(call["json"])
+        mine = {s["point"] for s in p["slots"]}
+        assert mine.isdisjoint(p["points_covered_by_other_questions_do_not_repeat"])
 
 
-def test_extra_questions_are_truncated(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: completion(unique_questions("x", 8)))
+def test_planner_easy_cap_is_enforced(monkeypatch, env):
+    install(monkeypatch, env, plan=lambda req, n: plan_reply(10, difficulty=["easy"]))
+    result = run(10)
+    assert sum(q.difficulty == "easy" for q in result) == 2
+
+
+def test_difficulty_mix():
+    assert qg._difficulty_mix(10) == {"easy": 2, "medium": 5, "hard": 3}
+    assert qg._difficulty_mix(5) == {"easy": 1, "medium": 2, "hard": 2}
+    assert qg._difficulty_mix(20)["easy"] == 2
+    assert qg._difficulty_mix(1)["easy"] == 0
+
+
+def test_planner_failure_falls_back_to_freeform_writers(monkeypatch, env):
+    install(monkeypatch, env, plan=lambda req, n: error(404))
+    result = run(5)
+    assert len(result) == 5
+    write = next(c for c in env[1] if c["task"] == "write")
+    assert "note" in payload(write["json"])
+
+
+def test_short_planner_is_padded(monkeypatch, env):
+    install(monkeypatch, env, plan=lambda req, n: plan_reply(3))
     assert len(run(5)) == 5
 
 
-def test_short_batch_is_retried_once_for_missing(monkeypatch, env):
-    def responder(req, n):
-        return completion(unique_questions("first", 3)) if n == 1 else completion(unique_questions("second", 2))
-
-    install(monkeypatch, env, responder)
+def test_agentic_off_skips_planner_and_reviewer(monkeypatch, env):
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env)
     assert len(run(5)) == 5
-    assert [payload(c["json"])["required_question_count"] for c in env[1]] == [5, 2]
-    assert len(payload(env[1][1]["json"])["avoid_repeating_these_questions"]) == 3
+    assert set(tasks(env)) == {"write"}
+
+
+# ------------------------------------------------------------ reviewer
+
+
+def test_reviewer_drop_is_replaced_by_topup(monkeypatch, env):
+    install(monkeypatch, env, review=lambda req, n: reply({"reviews": [{"id": 2, "verdict": "drop", "reason": "duplicate of 1"}]}))
+    result = run(5)
+    assert len(result) == 5
+    topup = [c for c in env[1] if c["task"] == "write"][-1]
+    p = payload(topup["json"])
+    assert len(p["slots"]) == 1 and len(p["avoid_repeating_these_questions"]) == 4
+
+
+def test_reviewer_revision_replaces_question_and_easy_becomes_medium(monkeypatch, env):
+    revised = make_question("A harder scenario question about samvara")
+    install(
+        monkeypatch,
+        env,
+        plan=lambda req, n: plan_reply(3, difficulty=["easy"]),
+        review=lambda req, n: reply({"reviews": [{"id": 1, "verdict": "revise", "reason": "too easy", "revised": revised}]}),
+    )
+    result = run(3)
+    texts = [q.question_text for q in result]
+    assert "A harder scenario question about samvara" in texts
+    assert next(q for q in result if q.question_text == revised["question_text"]).difficulty == "medium"
+
+
+def test_invalid_revision_keeps_original(monkeypatch, env):
+    bad = make_question("Broken revision", correct_count=2)
+    install(monkeypatch, env, review=lambda req, n: reply({"reviews": [{"id": 1, "verdict": "revise", "revised": bad}]}))
+    result = run(3)
+    assert "Broken revision" not in [q.question_text for q in result]
+    assert len(result) == 3
+
+
+def test_reviewer_failure_keeps_draft(monkeypatch, env):
+    install(monkeypatch, env, review=lambda req, n: error(400))
+    assert len(run(4)) == 4
+
+
+def test_review_skipped_when_budget_is_short(monkeypatch, env):
+    env[0].quiz_ai_total_budget_seconds = 10
+    install(monkeypatch, env)
+    assert len(run(3)) == 3
+    assert "review" not in tasks(env)
+
+
+def test_existing_quiz_questions_are_sent_and_not_repeated(monkeypatch, env):
+    install(monkeypatch, env)
+    existing = ["Question on jiva number 1"]
+    result = run(3, existing=existing)
+    assert "Question on jiva number 1" not in [q.question_text for q in result]
+    assert len(result) == 3
+    assert payload(env[1][0]["json"])["questions_already_in_quiz_do_not_plan_these_points"] == existing
+    review = next(c for c in env[1] if c["task"] == "review")
+    assert payload(review["json"])["questions_already_in_quiz"] == existing
+
+
+# ------------------------------------------------------------ writers
+
+
+def test_missing_slots_are_retried_once(monkeypatch, env):
+    def write(req, n):
+        p = payload(req)
+        if n == 1:
+            p["slots"] = p["slots"][:1]
+            return reply({"questions": [{"slot_id": p["slots"][0]["id"], **make_question("Only one about jiva")}]})
+        return write_reply(req, prefix="retry ")
+
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=write)
+    assert len(run(3)) == 3
+    assert [len(payload(c["json"])["slots"]) for c in env[1]] == [3, 2]
 
 
 def test_invalid_question_dropped_and_replaced(monkeypatch, env):
-    def responder(req, n):
+    def write(req, n):
+        p = payload(req)
         if n == 1:
-            return completion([make_question("good one alpha topic"), make_question("bad one beta topic", correct_count=2)])
-        return completion([make_question("replacement gamma topic")])
+            return reply({"questions": [
+                {"slot_id": p["slots"][0]["id"], **make_question("good one about jiva")},
+                {"slot_id": p["slots"][1]["id"], **make_question("bad one about ajiva", correct_count=2)},
+            ]})
+        return write_reply(req, prefix="replacement ")
 
-    install(monkeypatch, env, responder)
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=write)
     assert len(run(2)) == 2
 
 
-def test_still_short_after_retry_and_topup_raises(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: completion([]))
+def test_repeated_option_text_is_invalid():
+    q = make_question("Which?")
+    q["options"][1]["text"] = q["options"][2]["text"]
+    assert qg._parse_question(q) is None
+
+
+def test_unparseable_writer_is_retried(monkeypatch, env):
+    bad = httpx.Response(200, json={"choices": [{"message": {"content": '{"questions": [{"quest'}, "finish_reason": "length"}]}, request=httpx.Request("POST", "http://x"))
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: bad if n == 1 else write_reply(req))
+    assert len(run(2)) == 2
+
+
+def test_still_short_raises(monkeypatch, env):
+    install(monkeypatch, env, write=lambda req, n: reply({"questions": []}))
     with pytest.raises(qg.QuizGenerationError):
         run(5)
-    assert len(env[1]) == 4  # batch + its retry, then top-up + its retry
 
 
-def test_unparseable_batch_is_retried(monkeypatch, env):
-    bad = httpx.Response(200, json={"choices": [{"message": {"content": '{"questions": [{"quest'}, "finish_reason": "length"}]}, request=httpx.Request("POST", "http://x"))
-    install(monkeypatch, env, lambda req, n: bad if n == 1 else completion(unique_questions("ok", 2)))
-    assert len(run(2)) == 2
-
-
-def test_duplicate_across_batches_dropped_and_topped_up(monkeypatch, env):
-    shared = make_question("What is the highest dharma in Jainism?")
-
-    def responder(req, n):
+def test_duplicate_across_writers_dropped_and_topped_up(monkeypatch, env):
+    def write(req, n):
         p = payload(req)
-        if "avoid_repeating_these_questions" in p and p["required_question_count"] == 1 and "batch_focus" not in p:
-            return completion([make_question("A brand new topup question about Paryushan")])
-        part = "alpha" if "batch 1 of 2" in p["batch_focus"] else "omega"
-        qs = unique_questions(part, 9)
-        qs.insert(0, shared if part == "alpha" else make_question("what is the highest dharma in jainism"))
-        return completion(qs)
+        out = []
+        for s in p["slots"]:
+            text = f"Question on {TOPICS[s['id']]} item {s['id']}"
+            if s["id"] in (1, 4):
+                text = "What is the highest dharma in Jainism?" if s["id"] == 1 else "what is the highest dharma in jainism"
+            out.append({"slot_id": s["id"], **make_question(text)})
+        return reply({"questions": out})
 
-    install(monkeypatch, env, responder)
-    result = run(20)
-    assert len(result) == 20
-    texts = [q.question_text for q in result]
-    assert sum("highest dharma" in t.lower() for t in texts) == 1
-    assert "A brand new topup question about Paryushan" in texts
-    topup = env[1][-1]["json"]
-    assert payload(topup)["required_question_count"] == 1
-    assert len(payload(topup)["avoid_repeating_these_questions"]) == 19
+    install(monkeypatch, env, write=write)
+    result = run(6)
+    assert len(result) == 6
+    assert sum("highest dharma" in q.question_text.lower() for q in result) == 1
+
+
+# ------------------------------------------------------------ duplicates
 
 
 def test_contained_question_counts_as_duplicate():
@@ -157,15 +291,54 @@ def test_contained_question_counts_as_duplicate():
     assert qg._drop_duplicates([a, b]) == [a]
 
 
+def test_reworded_hindi_question_counts_as_duplicate():
+    a = qg.GeneratedQuestion.model_validate(make_question("स्थावर जीवों के कितने भेद होते हैं?", answer="पाँच"))
+    b = qg.GeneratedQuestion.model_validate(make_question("स्थावर जीवों के भेद कितने हैं?", answer="पाँच"))
+    assert qg._drop_duplicates([a, b]) == [a]
+
+
+def test_different_questions_are_kept():
+    a = qg.GeneratedQuestion.model_validate(make_question("स्थावर जीवों के कितने भेद होते हैं?", answer="पाँच"))
+    b = qg.GeneratedQuestion.model_validate(make_question("कर्मों का आत्मा की ओर आना क्या कहलाता है?", answer="आस्रव"))
+    assert len(qg._drop_duplicates([a, b])) == 2
+
+
 def test_hindi_text_normalization_keeps_matras():
     assert qg._normalize("अहिंसा क्या है?") == "अहिंसा क्या है"
 
 
-def test_timeout_setting_is_passed_to_httpx(monkeypatch, env):
+# ------------------------------------------------------------ options
+
+
+def test_correct_answers_are_spread_over_abcd(monkeypatch, env):
+    install(monkeypatch, env)
+    result = run(8)
+    positions = [next(o.key for o in q.options if o.is_correct) for q in result]
+    assert sorted(positions) == list("AABBCCDD")
+    for q in result:
+        assert [o.key for o in q.options] == list("ABCD")
+
+
+def test_numeric_options_are_sorted():
+    q = qg.GeneratedQuestion.model_validate({
+        "question_text": "कितने?", "explanation": "e",
+        "options": [{"key": "A", "text": "५", "is_correct": True}, {"key": "B", "text": "2", "is_correct": False},
+                    {"key": "C", "text": "7 भेद", "is_correct": False}, {"key": "D", "text": "3", "is_correct": False}],
+    })
+    qg._arrange_options([q], random.Random(1))
+    assert [o.text for o in q.options] == ["2", "3", "५", "7 भेद"]
+    assert q.options[2].is_correct and q.options[2].key == "C"
+
+
+# ------------------------------------------------------------ transport
+
+
+def test_timeout_setting_is_passed_to_writers(monkeypatch, env):
     env[0].quiz_ai_timeout_seconds = 77.0
-    install(monkeypatch, env, lambda req, n: completion(unique_questions("t", 3)))
+    install(monkeypatch, env)
     run(3)
-    assert env[1][0]["timeout"] == 77.0
+    assert all(c["timeout"] == 77.0 for c in env[1] if c["task"] == "write")
+    assert next(c for c in env[1] if c["task"] == "plan")["timeout"] == 60.0
 
 
 def test_default_timeout_is_120_seconds():
@@ -173,34 +346,38 @@ def test_default_timeout_is_120_seconds():
 
 
 def test_rate_limit_retries_once_then_succeeds(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: error(429, {"retry-after": "7"}) if n == 1 else completion(unique_questions("r", 1)))
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: error(429, {"retry-after": "7"}) if n == 1 else write_reply(req))
     assert len(run(1)) == 1
     assert sleeps == [7.0]
 
 
 def test_rate_limit_wait_is_capped(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: error(429, {"retry-after": "300"}) if n == 1 else completion(unique_questions("r", 1)))
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: error(429, {"retry-after": "300"}) if n == 1 else write_reply(req))
     run(1)
     assert sleeps == [20.0]
 
 
 @pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_server_error_retries_once_after_three_seconds(monkeypatch, env, status):
-    install(monkeypatch, env, lambda req, n: error(status) if n == 1 else completion(unique_questions("s", 1)))
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: error(status) if n == 1 else write_reply(req))
     assert len(run(1)) == 1
     assert sleeps == [3.0]
     assert len(env[1]) == 2
 
 
 def test_persistent_server_error_raises(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: error(503))
-    with pytest.raises(qg.QuizGenerationError):
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: error(503))
+    with pytest.raises(qg.QuizGenerationError, match="AI question generation failed"):
         run(1)
-    assert len(env[1]) == 2
 
 
 def test_non_retryable_status_is_not_retried(monkeypatch, env):
-    install(monkeypatch, env, lambda req, n: error(404))
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: error(404))
     with pytest.raises(qg.QuizGenerationError):
         run(1)
     assert len(env[1]) == 1

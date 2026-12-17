@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     quiz_ai_batch_size: int = 5
     quiz_ai_reasoning_effort: str | None = None
     quiz_ai_timeout_seconds: float = 120.0
+    # Planner + reviewer agents around the writers; False = plain parallel writers only.
+    quiz_ai_agentic: bool = True
+    # Whole generation request must finish within this; the review or top-up is skipped if time runs short.
+    quiz_ai_total_budget_seconds: float = 240.0
     ocr_ai_api_key: str | None = None
     ocr_ai_base_url: str | None = None
     ocr_ai_model: str | None = None

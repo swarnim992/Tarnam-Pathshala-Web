@@ -287,6 +287,8 @@ def generate_quiz_questions(
     if source is None or source.quiz_id != quiz.id:
         raise HTTPException(status_code=422, detail="Choose a saved source belonging to this quiz.")
 
+    # Questions already in this draft, so a second generation does not repeat them.
+    existing_questions = list(db.scalars(select(Question.question_text).where(Question.quiz_id == quiz.id)))
     try:
         generated = generate_questions(
             title=quiz.title,
@@ -294,6 +296,7 @@ def generate_quiz_questions(
             language=quiz.language,
             source_text=source.extracted_text,
             count=payload.count,
+            existing_questions=existing_questions,
         )
     except QuizGenerationError as exc:
         status_code = 503 if "not configured" in str(exc) else 502

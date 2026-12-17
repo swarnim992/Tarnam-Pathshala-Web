@@ -65,7 +65,16 @@ QUIZ_AI_BATCH_SIZE=10
 QUIZ_AI_TIMEOUT_SECONDS=120
 ```
 
-`gemini-2.5-flash` is not available to newly created keys (the API returns 404), so use `gemini-3.5-flash`. Requests larger than `QUIZ_AI_BATCH_SIZE` are split into batches that run in parallel (up to 4 at once, 20 questions = two calls of 10); each batch is told which part of the source to focus on. Near-duplicate questions across batches are dropped and any shortfall is filled by one extra top-up call that is told which questions already exist. A short or unparseable batch is retried once; a rate-limit (429) or transient server error (500/502/503/504) is retried once, after the provider's `retry-after` or 3 seconds. Alternative (free Groq tier has low token limits): `QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1`, `QUIZ_AI_MODEL=qwen/qwen3.8-27b`, and leave `QUIZ_AI_REASONING_EFFORT` empty. The API key is required. Never put it in frontend environment variables or commit `.env`.
+`gemini-2.5-flash` is not available to newly created keys (the API returns 404), so use `gemini-3.5-flash`.
+
+Question generation is an agentic pipeline that works like a senior pathshala teacher setting a paper (`app/services/quiz_generation.py`, prompts in `app/services/quiz_prompts.py`):
+
+1. **Planner** reads the lesson and drafts a blueprint: one slot per question, each on a different teachable point, with a question type (types/kinds with list options, "which is NOT", scenario, correct statement, matching, sequence, reason, fill in the blank, ...) and a difficulty. Only 1-2 easy questions are allowed (`easy` is capped in code too); the rest are medium and hard.
+2. **Writers** run in parallel (up to 4 calls, slots split evenly), each told which points the other writers cover. A missing or invalid question is retried once.
+3. **Reviewer** checks the whole draft like a second examiner: wrong answers, more than one correct option, duplicates (also against questions already in the draft quiz), extra trivial questions. It rewrites or drops questions.
+4. **Top-up** writes replacements for anything dropped, told what the paper already has. Near-duplicates are also removed in code, and the correct answers are spread evenly over A-D (numeric options in ascending order).
+
+If the planner fails, writers work without a blueprint; if the reviewer fails or `QUIZ_AI_TOTAL_BUDGET_SECONDS` (default 240) is nearly used up, the review or top-up is skipped. `QUIZ_AI_AGENTIC=false` turns off the planner and reviewer. A rate-limit (429) or transient server error (500/502/503/504) is retried once, after the provider's `retry-after` or 3 seconds. Alternative (free Groq tier has low token limits): `QUIZ_AI_BASE_URL=https://api.groq.com/openai/v1`, `QUIZ_AI_MODEL=qwen/qwen3.8-27b`, and leave `QUIZ_AI_REASONING_EFFORT` empty. The API key is required. Never put it in frontend environment variables or commit `.env`.
 
 Textbook photo transcription uses an OpenAI-compatible vision endpoint. You may set `OCR_AI_API_KEY`, `OCR_AI_BASE_URL`, and `OCR_AI_MODEL` separately. If these are omitted, the quiz AI key, base URL and model are reused (Gemini reads images, so no separate OCR settings are needed). Use a vision-capable model for OCR; photo contents are sent to that provider only after the teacher selects **Extract selected text**. Images are cropped in the browser and are not stored by this application.
 
