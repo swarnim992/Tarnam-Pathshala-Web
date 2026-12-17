@@ -26,7 +26,8 @@ def make_question(text: str, correct_count: int = 1, answer: str | None = None) 
 
 
 def reply(data: dict, status: int = 200, headers: dict | None = None) -> httpx.Response:
-    body = {"choices": [{"message": {"content": json.dumps(data, ensure_ascii=False)}, "finish_reason": "stop"}], "usage": {}}
+    usage = {"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1300, "prompt_tokens_details": {"cached_tokens": 600}}
+    body = {"choices": [{"message": {"content": json.dumps(data, ensure_ascii=False)}, "finish_reason": "stop"}], "usage": usage}
     return httpx.Response(status, json=body, headers=headers or {}, request=httpx.Request("POST", "http://x/chat/completions"))
 
 
@@ -35,7 +36,7 @@ def error(status: int, headers: dict | None = None) -> httpx.Response:
 
 
 def payload(request: dict) -> dict:
-    return json.loads(request["messages"][1]["content"])
+    return json.loads(request["messages"][-1]["content"])
 
 
 TOPICS = ["jiva", "ajiva", "asrava", "bandha", "samvara", "nirjara", "moksha", "ahimsa", "satya", "achaurya",
@@ -415,3 +416,120 @@ def test_short_retry_delay_in_body_is_honoured(monkeypatch, env):
     install(monkeypatch, env, write=lambda req, n: gemini_429("per minute", "12s") if n == 1 else write_reply(req))
     assert len(run(1)) == 1
     assert sleeps == [12.0]
+
+
+
+# ------------------------------------------------------------ tokens, caching, report
+
+
+def test_every_agent_shares_the_same_cacheable_prefix(monkeypatch, env):
+    install(monkeypatch, env)
+    run(4)
+    prefixes = {json.dumps(c["json"]["messages"][:2], ensure_ascii=False) for c in env[1]}
+    assert len(prefixes) == 1
+    assert all("src" not in c["json"]["messages"][-1]["content"] for c in env[1])
+    assert "src" in env[1][0]["json"]["messages"][1]["content"]
+
+
+def test_report_counts_requests_tokens_and_quality(monkeypatch, env):
+    install(monkeypatch, env)
+    questions, report = qg.generate_paper(title="t", chapter=None, language="hi", source_text="src", count=6)
+    assert len(questions) == 6
+    assert report["requests"] == 4 and report["requests_by_agent"] == {"plan": 1, "write": 2, "review": 1}
+    assert report["tokens"] == {"prompt": 4000, "cached_prompt": 2400, "output": 800, "thinking": 400, "total": 5200}
+    assert report["quality"]["questions"] == 6 and report["quality"]["duplicate_pairs"] == []
+    assert sum(report["quality"]["answer_positions"].values()) == 6
+
+
+def test_report_on_failure_is_logged(monkeypatch, env, caplog):
+    install(monkeypatch, env, write=lambda req, n: reply({"questions": []}))
+    with caplog.at_level("WARNING"), pytest.raises(qg.QuizGenerationError):
+        run(3)
+    assert any("AI quiz run failed" in r.message and '"requests"' in r.message for r in caplog.records)
+
+
+# ------------------------------------------------------------ consistency guards
+
+
+def slot(i, type_, point="p"):
+    return qg.Slot(id=i, type=type_, difficulty="medium", point=point)
+
+
+def test_rebalance_caps_overused_types():
+    slots = [slot(i, "concept") for i in range(10)]
+    qg._rebalance_types(slots, 10)
+    counts = {t: [s.type for s in slots].count(t) for t in {s.type for s in slots}}
+    assert max(counts.values()) <= 3
+    assert len(counts) >= 4
+
+
+def test_rebalance_caps_number_questions():
+    slots = [slot(i, "number") for i in range(3)] + [slot(i + 3, "concept") for i in range(2)]
+    qg._rebalance_types(slots, 5)
+    assert [s.type for s in slots].count("number") == 1
+
+
+def test_rebalance_adds_classification_when_the_point_is_about_types():
+    slots = [slot(1, "concept", "स्थावर जीवों के पाँच भेद"), slot(2, "reason"), slot(3, "statement")]
+    qg._rebalance_types(slots, 3)
+    assert slots[0].type == "classification"
+
+
+def test_all_of_the_above_option_is_rejected():
+    for text in ["उपरोक्त सभी", "All of the above", "इनमें से कोई नहीं", "A और B"]:
+        q = make_question("Which one?")
+        q["options"][3]["text"] = text
+        assert qg._parse_question(q) is None, text
+
+
+def test_reviewer_receives_automatic_checks(monkeypatch, env):
+    def write(req, n):
+        p = payload(req)
+        out = []
+        for s in p["slots"]:
+            q = make_question(f"Question on {TOPICS[s['id']]} number {s['id']}")
+            if s["id"] == 1:
+                q["question_text"] = "पाठ के अनुसार संवर क्या है?"
+            out.append({"slot_id": s["id"], **q})
+        return reply({"questions": out})
+
+    install(monkeypatch, env, write=write)
+    run(3)
+    review = next(c for c in env[1] if c["task"] == "review")
+    checks = payload(review["json"])["automatic_checks"]
+    assert list(checks) == ["1"] and "according to the text" in checks["1"][0]
+
+
+# ------------------------------------------------------------ quality report
+
+
+def q(text, answer, others=("x1", "x2", "x3"), qtype="concept", difficulty="medium"):
+    options = [{"key": "A", "text": answer, "is_correct": True}] + [
+        {"key": k, "text": t, "is_correct": False} for k, t in zip("BCD", others)
+    ]
+    return qg.GeneratedQuestion.model_validate(
+        {"question_text": text, "explanation": "e", "options": options, "question_type": qtype, "difficulty": difficulty}
+    )
+
+
+def test_lint_answer_in_stem_and_long_correct_option():
+    from app.services.quiz_quality import lint
+
+    assert "answer_in_stem" in lint(q("आते हुए कर्मों को रोकना संवर कहलाता है, तो संवर क्या है?", "संवर"))
+    assert "longest_correct" in lint(q("Why?", "Because the source explains it at great length here", ("a", "b", "c")))
+    assert lint(q("कर्मों का आत्मा की ओर आना क्या है?", "आस्रव", ("बंध", "संवर", "निर्जरा"))) == []
+
+
+def test_assess_reports_duplicates_types_and_positions():
+    from app.services.quiz_quality import assess
+
+    paper = [
+        q("स्थावर जीवों के कितने भेद होते हैं?", "पाँच", ("दो", "चार", "छह"), "number", "easy"),
+        q("स्थावर जीवों के भेद कितने हैं?", "पाँच", ("दो", "चार", "छह"), "number"),
+        q("कर्मों का आत्मा की ओर आना क्या है?", "आस्रव", ("बंध", "संवर", "निर्जरा"), "concept", "hard"),
+    ]
+    report = assess(paper, 3)
+    assert report["duplicate_pairs"] == [(1, 2)]
+    assert report["types"] == {"number": 2, "concept": 1} and report["distinct_types"] == 2
+    assert report["difficulty"] == {"easy": 1, "medium": 1, "hard": 1}
+    assert report["answer_positions"] == {"A": 3, "B": 0, "C": 0, "D": 0}
