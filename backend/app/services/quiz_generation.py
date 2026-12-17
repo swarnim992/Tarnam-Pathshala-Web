@@ -43,6 +43,13 @@ class QuizGenerationError(Exception):
     pass
 
 
+class QuizQuotaError(QuizGenerationError):
+    """The provider's quota is used up for longer than is worth waiting (e.g. a daily free-tier limit)."""
+
+    def __init__(self) -> None:
+        super().__init__("The AI service's usage limit has been reached. Please try again later.")
+
+
 class _Unparseable(Exception):
     """The provider answered, but not with the JSON we asked for (e.g. cut off at the token limit)."""
 
@@ -59,7 +66,7 @@ class Slot:
 _MAX_RETRY_AFTER_SECONDS = 20
 _SERVER_ERROR_RETRY_SECONDS = 3
 _RETRYABLE_SERVER_ERRORS = {500, 502, 503, 504}
-_MAX_PARALLEL_BATCHES = 4
+_MAX_RETRY_DELAY = re.compile(r"(\d+(?:\.\d+)?)s")
 _PLANNER_TIMEOUT_SECONDS = 60.0
 _MIN_SECONDS_FOR_REVIEW = 35.0
 _MIN_SECONDS_FOR_TOPUP = 25.0
@@ -76,22 +83,42 @@ _OPTION_SHAPE = [
 # ---------------------------------------------------------------- transport
 
 
+def _rate_limit_wait(response: httpx.Response) -> float:
+    """Seconds to wait before retrying a 429; raises QuizQuotaError when waiting is pointless."""
+    try:
+        wait = float(response.headers.get("retry-after", 5))
+    except ValueError:
+        wait = 5.0
+    try:
+        body = response.json()
+        error = (body[0] if isinstance(body, list) else body).get("error", {})
+    except (ValueError, AttributeError, IndexError):
+        error = {}
+    message = str(error.get("message", "")) if isinstance(error, dict) else ""
+    for detail in error.get("details", []) if isinstance(error, dict) else []:
+        match = _MAX_RETRY_DELAY.fullmatch(str(detail.get("retryDelay", ""))) if isinstance(detail, dict) else None
+        if match:
+            wait = float(match.group(1))
+    if "per day" in message.lower() or wait > _MAX_RETRY_AFTER_SECONDS:
+        logger.warning("AI quiz provider quota exhausted: %s", message[:300] or f"retry after {wait:.0f}s")
+        raise QuizQuotaError()
+    return max(0.0, wait)
+
+
 def _post_with_retry(url: str, headers: dict, request: dict, timeout: float) -> httpx.Response:
-    """POST once more after a rate limit (429) or transient server error (500/502/503/504)."""
+    """POST once more after a short rate limit (429) or transient server error (500/502/503/504)."""
     response = httpx.post(url, headers=headers, json=request, timeout=timeout)
     wait = None
     if response.status_code == 429:
-        try:
-            wait = float(response.headers.get("retry-after", 5))
-        except ValueError:
-            wait = 5.0
-        wait = max(0.0, min(wait, _MAX_RETRY_AFTER_SECONDS))
+        wait = _rate_limit_wait(response)
     elif response.status_code in _RETRYABLE_SERVER_ERRORS:
         wait = float(_SERVER_ERROR_RETRY_SECONDS)
     if wait is not None:
         logger.warning("AI quiz provider returned HTTP %s; retrying once in %.0fs", response.status_code, wait)
         time.sleep(wait)
         response = httpx.post(url, headers=headers, json=request, timeout=timeout)
+        if response.status_code == 429:
+            _rate_limit_wait(response)  # raises if the quota is exhausted for long
     response.raise_for_status()
     return response
 
@@ -287,6 +314,8 @@ def _plan(*, title: str, chapter: str | None, language: str, source_text: str, c
         payload["questions_already_in_quiz_do_not_plan_these_points"] = existing
     try:
         data = _chat_json(agent="plan", system=PLANNER_SYSTEM, payload=payload, temperature=0.4, timeout=_PLANNER_TIMEOUT_SECONDS)
+    except QuizQuotaError:
+        raise
     except (QuizGenerationError, _Unparseable):
         logger.warning("AI quiz planner failed; writing without a blueprint")
         return None
@@ -546,7 +575,8 @@ def generate_questions(
     t_plan = time.monotonic()
 
     # 2. Writers, in parallel. Small chunks keep each call short.
-    per_call = max(1, min(settings.quiz_ai_batch_size, -(-count // _MAX_PARALLEL_BATCHES) if blueprint else settings.quiz_ai_batch_size))
+    parallel = max(1, settings.quiz_ai_max_parallel)
+    per_call = max(1, min(settings.quiz_ai_batch_size, -(-count // parallel) if blueprint else settings.quiz_ai_batch_size))
     groups = _chunks(slots, -(-count // per_call))
     errors: list[QuizGenerationError] = []
 
@@ -564,7 +594,7 @@ def generate_questions(
     if len(groups) == 1:
         results = [run(0)]
     else:
-        with ThreadPoolExecutor(max_workers=min(_MAX_PARALLEL_BATCHES, len(groups))) as pool:
+        with ThreadPoolExecutor(max_workers=min(parallel, len(groups))) as pool:
             results = list(pool.map(run, range(len(groups))))
     written = {slot_id: q for result in results for slot_id, q in result.items()}
     questions = _drop_duplicates([written[s.id] for s in slots if s.id in written], existing_texts=existing)
@@ -589,7 +619,8 @@ def generate_questions(
     t_review = time.monotonic()
 
     # 4. Top-up for anything dropped or missing, told what the paper already has.
-    if len(questions) < count and deadline - time.monotonic() >= _MIN_SECONDS_FOR_TOPUP:
+    quota_hit = any(isinstance(exc, QuizQuotaError) for exc in errors)
+    if len(questions) < count and not quota_hit and deadline - time.monotonic() >= _MIN_SECONDS_FOR_TOPUP:
         missing = count - len(questions)
         logger.info("AI quiz needs a top-up call: have %s of %s", len(questions), count)
         extra_slots = _free_slots(missing, len(slots) + 1, questions) if blueprint else [
@@ -620,6 +651,9 @@ def generate_questions(
         blueprint,
     )
     if len(questions) < count:
+        quota_errors = [exc for exc in errors if isinstance(exc, QuizQuotaError)]
+        if quota_errors:
+            raise quota_errors[0]
         if not questions and errors:
             raise errors[0]
         raise QuizGenerationError(f"The AI could only produce {len(questions)} of {count} valid questions. Please try again.")

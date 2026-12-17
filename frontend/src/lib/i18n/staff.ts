@@ -57,6 +57,7 @@ export const staff = {
   generatingHint: { hi: "इसमें आधा से एक मिनट लग सकता है। कृपया इस पन्ने को खुला रखें।", en: "This can take 30 to 60 seconds. Please keep this page open." },
   needText: { hi: "पहले पाठ लिखें या चिपकाएँ।", en: "Please paste or type the lesson first." },
   genNotConfigured: { hi: "प्रश्न बनाने की सुविधा अभी चालू नहीं है। प्रबंधक से संपर्क करें।", en: "Question generation is not set up yet. Please contact the administrator." },
+  genLimitReached: { hi: "AI की आज की उपयोग-सीमा पूरी हो गई है। कृपया कुछ समय बाद फिर प्रयास करें।", en: "The AI usage limit has been reached for now. Please try again later." },
   genFailed: { hi: "प्रश्न नहीं बन सके। कृपया पुनः प्रयास करें, या पाठ छोटा करके देखें।", en: "Questions could not be made. Please try again, or try a shorter text." },
   notAssigned: { hi: "आप इस वर्ग से जुड़े नहीं हैं। दूसरा वर्ग चुनें।", en: "You are not assigned to this class. Choose another." },
   sessionExpired: { hi: "आपका लॉगिन समाप्त हो गया है। कृपया फिर से लॉगिन करें।", en: "Your sign-in has expired. Please sign in again." },

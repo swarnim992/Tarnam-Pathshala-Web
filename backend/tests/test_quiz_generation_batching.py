@@ -111,8 +111,15 @@ def test_ten_questions_plan_then_parallel_writers_then_review(monkeypatch, env):
     assert len(result) == 10
     assert tasks(env)[0] == "plan" and tasks(env)[-1] == "review"
     writes = [c for c in env[1] if c["task"] == "write"]
+    assert sorted(len(payload(c["json"])["slots"]) for c in writes) == [5, 5]
+
+
+def test_max_parallel_splits_slots_evenly(monkeypatch, env):
+    env[0].quiz_ai_max_parallel = 4
+    install(monkeypatch, env)
+    run(10)
+    writes = [c for c in env[1] if c["task"] == "write"]
     assert sorted(len(payload(c["json"])["slots"]) for c in writes) == [2, 2, 3, 3]
-    assert len(writes) == 4
 
 
 def test_writer_gets_other_points_to_avoid_overlap(monkeypatch, env):
@@ -352,11 +359,12 @@ def test_rate_limit_retries_once_then_succeeds(monkeypatch, env):
     assert sleeps == [7.0]
 
 
-def test_rate_limit_wait_is_capped(monkeypatch, env):
+def test_long_rate_limit_wait_is_a_quota_error(monkeypatch, env):
     env[0].quiz_ai_agentic = False
     install(monkeypatch, env, write=lambda req, n: error(429, {"retry-after": "300"}) if n == 1 else write_reply(req))
-    run(1)
-    assert sleeps == [20.0]
+    with pytest.raises(qg.QuizQuotaError):
+        run(1)
+    assert sleeps == []
 
 
 @pytest.mark.parametrize("status", [500, 502, 503, 504])
@@ -381,3 +389,29 @@ def test_non_retryable_status_is_not_retried(monkeypatch, env):
     with pytest.raises(qg.QuizGenerationError):
         run(1)
     assert len(env[1]) == 1
+
+
+def gemini_429(message: str, delay: str | None = None) -> httpx.Response:
+    details = [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}] if delay else []
+    body = [{"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED", "details": details}}]
+    return httpx.Response(429, json=body, request=httpx.Request("POST", "http://x"))
+
+
+def test_daily_quota_is_not_retried_and_raises_quota_error(monkeypatch, env):
+    daily = gemini_429("Generate content requests per day limit exceeded on Free Tier.", "9000s")
+    install(monkeypatch, env, plan=lambda req, n: daily, write=lambda req, n: daily, review=lambda req, n: daily)
+    with pytest.raises(qg.QuizQuotaError):
+        run(5)
+    assert len(env[1]) == 1 and sleeps == []
+
+
+def test_quota_on_reviewer_keeps_the_draft(monkeypatch, env):
+    install(monkeypatch, env, review=lambda req, n: gemini_429("Requests per day limit exceeded"))
+    assert len(run(4)) == 4
+
+
+def test_short_retry_delay_in_body_is_honoured(monkeypatch, env):
+    env[0].quiz_ai_agentic = False
+    install(monkeypatch, env, write=lambda req, n: gemini_429("per minute", "12s") if n == 1 else write_reply(req))
+    assert len(run(1)) == 1
+    assert sleeps == [12.0]

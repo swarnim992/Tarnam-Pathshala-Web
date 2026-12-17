@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     quiz_ai_agentic: bool = True
     # Whole generation request must finish within this; the review or top-up is skipped if time runs short.
     quiz_ai_total_budget_seconds: float = 240.0
+    # Writer calls run at once. Each quiz uses planner + writers + reviewer requests; lower it on low-quota keys.
+    quiz_ai_max_parallel: int = 2
     ocr_ai_api_key: str | None = None
     ocr_ai_base_url: str | None = None
     ocr_ai_model: str | None = None
