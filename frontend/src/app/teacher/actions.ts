@@ -27,6 +27,7 @@ function failMessage(lang: Lang, status: number, detail: string, fallback: Staff
   if (status === 401) return ts(lang, "sessionExpired");
   if (status === 403 && detail.includes("assigned")) return ts(lang, "notAssigned");
   if (status === 503) return ts(lang, "genNotConfigured");
+  if (status === 429) return ts(lang, "genLimitReached");
   return ts(lang, fallback);
 }
 

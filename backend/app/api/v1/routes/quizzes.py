@@ -46,7 +46,7 @@ from app.schemas.quiz import (
     SourceTextCreate,
 )
 from app.services.quiz_timing import quiz_closes_at, quiz_state
-from app.services.quiz_generation import QuizGenerationError, fallback_title, generate_questions, suggest_title
+from app.services.quiz_generation import QuizGenerationError, QuizQuotaError, fallback_title, generate_questions, suggest_title
 from app.services.text_extraction import TextExtractionError, extract_text_from_image
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
@@ -287,6 +287,8 @@ def generate_quiz_questions(
     if source is None or source.quiz_id != quiz.id:
         raise HTTPException(status_code=422, detail="Choose a saved source belonging to this quiz.")
 
+    # Questions already in this draft, so a second generation does not repeat them.
+    existing_questions = list(db.scalars(select(Question.question_text).where(Question.quiz_id == quiz.id)))
     try:
         generated = generate_questions(
             title=quiz.title,
@@ -294,9 +296,10 @@ def generate_quiz_questions(
             language=quiz.language,
             source_text=source.extracted_text,
             count=payload.count,
+            existing_questions=existing_questions,
         )
     except QuizGenerationError as exc:
-        status_code = 503 if "not configured" in str(exc) else 502
+        status_code = 429 if isinstance(exc, QuizQuotaError) else 503 if "not configured" in str(exc) else 502
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
     # Check the optimistic version after generation too, since the draft may have
