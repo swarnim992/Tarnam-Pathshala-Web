@@ -16,6 +16,7 @@ class QuizCreate(BaseModel):
     classroom_id: UUID | None = None
     starts_at: datetime | None = None
     duration_minutes: int | None = Field(default=None, ge=1, le=MAX_DURATION_MINUTES)
+    closes_end_of_day: bool = False
 
 
 class QuizPatch(BaseModel):
@@ -26,7 +27,21 @@ class QuizPatch(BaseModel):
     classroom_id: UUID | None = None
     starts_at: datetime | None = None
     duration_minutes: int | None = Field(default=None, ge=1, le=MAX_DURATION_MINUTES)
+    closes_end_of_day: bool | None = None
     version: int = Field(ge=1)
+
+
+class QuizTimingUpdate(BaseModel):
+    """Change when a published quiz opens or closes.
+
+    Scheduled quiz: ``starts_at`` (future, or null to open now) and the closing rule may change.
+    Open quiz: only the closing rule may change, and it may not close in the past.
+    Closing rule: ``closes_end_of_day`` true, else ``duration_minutes``, else open until ended.
+    """
+
+    starts_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=1, le=MAX_DURATION_MINUTES)
+    closes_end_of_day: bool = False
 
 
 class QuizRead(BaseModel):
@@ -45,11 +60,16 @@ class QuizRead(BaseModel):
     classroom_name: str | None = None
     starts_at: datetime | None
     duration_minutes: int | None = None
+    closes_end_of_day: bool = False
+    opens_at: datetime | None = None
     ends_at: datetime | None = None
     ended_at: datetime | None
     participant_count: int = 0
     owner_id: UUID | None = None
     owner_name: str | None = None
+    released_from_quiz_id: UUID | None = None
+    released_from_title: str | None = None
+    release_number: int = 1
     created_at: datetime
     updated_at: datetime
 
@@ -144,6 +164,7 @@ class QuizSourceListEnvelope(BaseModel):
 
 class QuizPublishRequest(BaseModel):
     quiz_version: int = Field(ge=1)
+    start_now: bool = False  # ignore a saved start time and open the quiz immediately
 
 
 class QuizVersionRead(BaseModel):

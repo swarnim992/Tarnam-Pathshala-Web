@@ -52,14 +52,17 @@ export const teacherHelp: { title: Pair; sections: HelpSection[] } = {
       { hi: "अभी शुरू करें, या आगे की तारीख और समय चुनें।", en: "Start now, or choose a later date and time." },
       { hi: "बंद होने का समय चुनें, या अध्यापक के बंद करने तक खुला रखें।", en: "Pick a closing time, or keep it open until you end it." },
       { hi: "कुल अवधि (मिनट) रखने पर हर व्यक्ति को उतना ही समय मिलता है।", en: "With a duration in minutes, each person gets the same time to answer." },
+      { hi: "अभी तय नहीं? \"सहेजें, बाद में प्रकाशित करें\" दबाएँ। प्रश्नोत्तरी ड्राफ़्ट में रहेगी।", en: "Not sure yet? Press Save, publish later. The quiz waits in Drafts." },
+      { hi: "प्रकाशित होने के बाद भी \"समय बदलें\" से समय बदल सकते हैं, जब तक प्रश्नोत्तरी बंद न हो।", en: "After publishing, use Change time until the quiz closes." },
     ] },
     { title: { hi: "WhatsApp पर साझा करना", en: "Sharing on WhatsApp" }, steps: [
       { hi: "प्रश्नोत्तरी पर \"साझा करें\" दबाएँ।", en: "Press Share on the quiz." },
       { hi: "\"WhatsApp\" बटन से समूह में लिंक भेजें, या \"लिंक कॉपी\" से कहीं भी चिपकाएँ।", en: "Use the WhatsApp button to send to a group, or copy the link and paste it anywhere." },
     ] },
-    { title: { hi: "पुरानी प्रश्नोत्तरी की प्रतिलिपि", en: "Copy a past quiz" }, steps: [
-      { hi: "पिछली सूची में उस प्रश्नोत्तरी पर \"प्रतिलिपि\" दबाएँ।", en: "In the Past list press Copy on that quiz." },
-      { hi: "नई ड्राफ़्ट बनती है। प्रश्न सुधारें, नया समय चुनें और प्रकाशित करें।", en: "A new draft is made. Edit questions, set new timing, and publish." },
+    { title: { hi: "प्रश्नोत्तरी फिर से जारी करें", en: "Release a quiz again" }, steps: [
+      { hi: "उस प्रश्नोत्तरी पर \"फिर से जारी करें (नया संस्करण)\" दबाएँ।", en: "Press Release again (new version) on that quiz." },
+      { hi: "नई ड्राफ़्ट बनती है, नए लिंक के साथ। प्रश्न सुधारें, नया समय चुनें और प्रकाशित करें।", en: "A new draft is made with a new link. Edit questions, set new timing, and publish." },
+      { hi: "पुरानी प्रश्नोत्तरी के परिणाम वैसे ही रहते हैं। मासिक सूची में हर व्यक्ति का सबसे अच्छा अंक ही गिना जाता है।", en: "The old quiz keeps its results. The monthly list counts each person's best score only once." },
     ] },
   ],
 };

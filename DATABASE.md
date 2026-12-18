@@ -12,6 +12,8 @@ For the current implemented tables and migration head, see [IMPLEMENTATION_STATU
 
 **Migration `0010_class_tags_timing`:** adds `quizzes.classroom_id` (nullable FK to `classrooms`, `ON DELETE SET NULL`; null = public) and `quizzes.duration_minutes` (nullable). Drops `classroom_memberships`, the `participants` columns `mobile_verified_at`, `auth_user_id`, `claim_code_hash`, `claim_code_expires_at`, `claimed_at` and their indexes, and deletes roster-only placeholder participants (no mobile number, no session, no attempt). Quiz, attempt, answer and guest participant data are untouched. Quiz versions do not snapshot the class or duration; the class tag and timing live on `quizzes` (status is computed from `starts_at`, `duration_minutes`, `ended_at` and the current version's `published_at`). The room-based tables described later in this logical target are not present yet.
 
+**Migration `0011_quiz_release_lineage`:** adds `quizzes.closes_end_of_day` (boolean, default false; "whole day" closes at 23:59 India time on the day the quiz opens, so it survives "start now" and re-timing) and `quizzes.released_from_quiz_id` (nullable self-FK, `ON DELETE SET NULL`, indexed). A re-release stores the family's first quiz, never a chain, so all versions group by one id.
+
 ## 1. users
 
 Application profile for teachers and administrators. Students have a
