@@ -60,7 +60,7 @@ _BANNED_OPTION = re.compile(
     re.IGNORECASE,
 )
 _SOURCE_REFERENCE = re.compile(
-    r"पाठ के अनुसार|गद्यांश|according to the (text|passage|lesson|source)|as per the (text|passage|lesson)|in the passage",
+    r"पाठ के (अनुसार|आधार पर)|पाठ में (बताए|दिए)|स्रोत के अनुसार|गद्यांश|according to the (text|passage|lesson|source)|as per the (text|passage|lesson)|in the passage",
     re.IGNORECASE,
 )
 

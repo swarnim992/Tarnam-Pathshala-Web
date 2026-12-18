@@ -607,3 +607,10 @@ def test_code_blueprint_structure(count):
 
 def test_code_blueprint_has_no_classification_without_one_in_the_lesson():
     assert "classification" not in [s.type for s in qg._code_blueprint(10, "Ahimsa means non-violence.")]
+
+
+@pytest.mark.parametrize("stem", ["पाठ के अनुसार संवर क्या है?", "पाठ के आधार पर रोहन किस नियम का पालन करता है?", "According to the passage, what is ahimsa?"])
+def test_source_reference_is_flagged(stem):
+    from app.services.quiz_quality import lint
+
+    assert "source_reference" in lint(q(stem, "उत्तर", ("क", "ख", "ग")))
