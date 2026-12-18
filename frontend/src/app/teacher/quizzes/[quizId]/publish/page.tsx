@@ -15,7 +15,9 @@ async function PublishContent({ params }: { params: Promise<{ quizId: string }> 
   if (!quiz.ok && quiz.status === 404) notFound();
   if (!quiz.ok) return <p className="err" role="alert">{ts(lang, "apiDown")}</p>;
   if (quiz.data.data.state !== "draft") redirect(`/teacher/quizzes/${quizId}`);
-  return <PublishClient lang={lang} quizId={quizId} initialTitle={quiz.data.data.title} initialClassId={quiz.data.data.classroom_id} classrooms={classrooms} />;
+  const q = quiz.data.data;
+  const savedTiming = { starts_at: q.starts_at, duration_minutes: q.duration_minutes, closes_end_of_day: q.closes_end_of_day };
+  return <PublishClient lang={lang} quizId={quizId} initialTitle={q.title} initialClassId={q.classroom_id} savedTiming={savedTiming} classrooms={classrooms} />;
 }
 
 export default function PublishPage(props: { params: Promise<{ quizId: string }> }) {

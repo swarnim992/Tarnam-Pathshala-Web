@@ -16,6 +16,20 @@ export const staff = {
   startNow: { hi: "अभी शुरू करें", en: "Start now" },
   edit: { hi: "संपादित", en: "Edit" },
   copy: { hi: "प्रतिलिपि", en: "Copy" },
+  releaseAgain: { hi: "फिर से जारी करें (नया संस्करण)", en: "Release again (new version)" },
+  publishNow: { hi: "अभी प्रकाशित करें", en: "Publish now" },
+  confirmPublishNow: { hi: "अभी प्रकाशित करें?", en: "Publish it now?" },
+  changeTime: { hi: "समय बदलें", en: "Change time" },
+  saveTime: { hi: "समय सहेजें", en: "Save time" },
+  closeWhen: { hi: "कब बंद करें?", en: "When to close?" },
+  fromNow: { hi: "अभी से", en: "from now" },
+  timePassed: { hi: "यह समय निकल चुका है। आगे का समय चुनें।", en: "That time has already passed. Choose a later time." },
+  saveDraft: { hi: "सहेजें, बाद में प्रकाशित करें", en: "Save, publish later" },
+  savingDraft: { hi: "सहेज रहे हैं…", en: "Saving…" },
+  draftSaved: { hi: "ड्राफ़्ट में सहेज ली गई", en: "Saved in Drafts" },
+  draftSavedHint: { hi: "जब चाहें \"अभी प्रकाशित करें\" दबाएँ या समय बदलकर प्रकाशित करें।", en: "Press Publish now whenever you are ready, or change the timing and publish." },
+  version: { hi: "संस्करण", en: "Version" },
+  openLong: { hi: "यह एक दिन से ज़्यादा समय से खुली है। उत्तर बंद करने के बाद ही दिखेंगे। बंद करें?", en: "This has been open for over a day. Answers show only after it closes. End it?" },
   del: { hi: "हटाएँ", en: "Delete" },
   results: { hi: "परिणाम देखें", en: "View results" },
   continueDraft: { hi: "आगे बढ़ें", en: "Continue" },
@@ -187,4 +201,11 @@ export function ts(lang: Lang, key: StaffKey): string {
 /** Hindi primary with English beneath (Hindi mode) or English only. Plain strings so it works in client and server components. */
 export function stateKey(state: string): StaffKey {
   return state === "active" ? "stateActive" : state === "upcoming" ? "stateUpcoming" : state === "past" ? "statePast" : "stateDraft";
+}
+
+/** "Version 2 of “Title”" for a re-released quiz; null for a first release. */
+export function versionOf(lang: Lang, quiz: { release_number: number; released_from_title: string | null }): string | null {
+  if (quiz.release_number < 2) return null;
+  if (!quiz.released_from_title) return `${ts(lang, "version")} ${quiz.release_number}`;
+  return lang === "hi" ? `“${quiz.released_from_title}” का ${ts(lang, "version")} ${quiz.release_number}` : `${ts(lang, "version")} ${quiz.release_number} of “${quiz.released_from_title}”`;
 }

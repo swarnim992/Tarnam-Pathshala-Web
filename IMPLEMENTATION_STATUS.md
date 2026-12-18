@@ -13,7 +13,7 @@ This file records what is implemented in the repository today. The product and a
 - Each participant profile can submit one attempt per quiz. Because identity is not verified, a person can intentionally switch to another profile/name and submit another attempt; this is an acknowledged MVP limitation, not identity verification.
 - Scores are calculated by the API from immutable published answer keys. Public leaderboards show full names and scores only (top 100).
 - Quizzes can carry a **class tag** (e.g. बाल वर्ग, युवा वर्ग, प्रौढ़ वर्ग, साप्ताहिक) or none ("सभी के लिए / Public"). A class is only a label on the quiz; there are no rosters or per-class membership.
-- **Timing** (status is computed on read, no background job): a quiz opens at `starts_at` (upcoming before it) or at publish time; if `duration_minutes` is set it closes automatically at open time + duration; otherwise a teacher ends it with `POST /quizzes/{id}/end`. A scheduled quiz can be opened early with `POST /quizzes/{id}/start` (duration then counts from that moment). Attempts are rejected once the quiz is past. Past quizzes keep their leaderboards.
+- **Timing** (status is computed on read, no background job): a quiz opens at `starts_at` (upcoming before it) or at publish time; if `duration_minutes` is set it closes automatically at open time + duration; otherwise a teacher ends it with `POST /quizzes/{id}/end`. A scheduled quiz can be opened early with `POST /quizzes/{id}/start` (duration then counts from that moment; whole day still ends at 23:59). `POST /quizzes/{id}/timing` changes the timing of a scheduled or open quiz. Teachers can save step 3 as a draft ("Save, publish later") and publish a draft in one tap ("Publish now"). "Release again" copies a published quiz into a new draft linked to the first quiz of its family; the monthly leaderboard counts a participant's best score once per family. Open quizzes with no closing time that opened over a day ago show a reminder to end them. Attempts are rejected once the quiz is past. Past quizzes keep their leaderboards.
 - **Answers only after close**: while a quiz is upcoming or active, question, option and attempt-result responses omit `is_correct` and `explanation`. Once it is past, the result and past-question endpoints include correctness and explanations. The score itself is shown immediately.
 
 Implemented public API routes are registered in `backend/app/api/v1/routes/public_quizzes.py` and `students.py`:
@@ -108,7 +108,7 @@ Implemented classroom routes are under `/api/v1/admin/classrooms` and `/api/v1/t
 ### Health and database
 
 - `GET /api/v1/health` is implemented.
-- Alembic migrations `0001` through `0010` exist; current head: `0010_class_tags_timing`. `0008` adds scheduling/attempts/answers, `0009` quiz soft delete, `0010` adds `quizzes.classroom_id` and `quizzes.duration_minutes` and drops roster/claim/verified-phone structures (see [DATABASE.md](./DATABASE.md)). Run `alembic upgrade head` before deploying.
+- Alembic migrations `0001` through `0011` exist; current head: `0011_quiz_release_lineage` (whole-day flag and re-release link). `0008` adds scheduling/attempts/answers, `0009` quiz soft delete, `0010` adds `quizzes.classroom_id` and `quizzes.duration_minutes` and drops roster/claim/verified-phone structures (see [DATABASE.md](./DATABASE.md)). Run `alembic upgrade head` before deploying.
 - Backend dependencies run in `backend/.venv` (Python 3.12).
 
 ## Supabase setup still required

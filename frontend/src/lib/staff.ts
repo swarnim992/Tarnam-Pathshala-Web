@@ -16,10 +16,15 @@ export type StaffQuiz = {
   classroom_name: string | null;
   starts_at: string | null;
   duration_minutes: number | null;
+  closes_end_of_day: boolean;
+  opens_at: string | null;
   ends_at: string | null;
   participant_count: number;
   owner_id: string | null;
   owner_name: string | null;
+  released_from_quiz_id: string | null;
+  released_from_title: string | null;
+  release_number: number;
   updated_at: string;
 };
 export type StaffOption = { id: string; key: string; text: string; is_correct: boolean };
@@ -75,4 +80,11 @@ export async function staffFetch<T = unknown>(token: string, path: string, init:
   } catch {
     return { ok: false, status: 0, detail: "" };
   }
+}
+
+const DAY_MS = 86_400_000;
+
+/** An open quiz with no closing time that opened over a day ago: the teacher has probably forgotten it. */
+export function isForgotten(quiz: StaffQuiz, now: Date): boolean {
+  return quiz.state === "active" && quiz.ends_at === null && quiz.opens_at !== null && now.getTime() - new Date(quiz.opens_at).getTime() > DAY_MS;
 }
