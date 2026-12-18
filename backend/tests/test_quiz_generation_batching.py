@@ -66,7 +66,7 @@ def keep_all(request: dict) -> httpx.Response:
 
 @pytest.fixture
 def env(monkeypatch):
-    settings = Settings(database_url="x", supabase_url="http://s", quiz_ai_api_key="k", quiz_ai_base_url="http://x", quiz_ai_batch_size=10)
+    settings = Settings(database_url="x", supabase_url="http://s", quiz_ai_api_key="k", quiz_ai_base_url="http://x", quiz_ai_batch_size=10, quiz_ai_planner=True)
     monkeypatch.setattr(qg, "get_settings", lambda: settings)
     sleeps.clear()
     monkeypatch.setattr(qg.time, "sleep", lambda s: sleeps.append(s))
@@ -549,3 +549,61 @@ def test_failed_writer_is_refilled_from_its_slots_before_review(monkeypatch, env
     refill = [c for c in env[1] if c["task"] == "write"][-1]
     assert all(s["point"].startswith("point") for s in payload(refill["json"])["slots"])
     assert tasks(env)[-1] == "review"
+
+
+
+# ------------------------------------------------------------ default flow: code blueprint, no planner call
+
+
+def test_default_flow_is_one_writer_and_one_reviewer_for_ten(monkeypatch, env):
+    env[0].quiz_ai_planner = False
+    install(monkeypatch, env)
+    result = run(10)
+    assert len(result) == 10
+    assert tasks(env) == ["write", "review"]
+    p = payload(env[1][0]["json"])
+    assert len(p["slots"]) == 10 and "choose the points" in p["note"]
+    assert all(s["type"] and s["difficulty"] for s in p["slots"])
+
+
+def test_twenty_questions_use_two_writers_on_different_parts(monkeypatch, env):
+    env[0].quiz_ai_planner = False
+    install(monkeypatch, env, write=lambda req, n: write_reply(req, prefix=f"w{n} "))
+    assert len(run(20)) == 20
+    notes = sorted(payload(c["json"])["note"] for c in env[1] if c["task"] == "write")
+    assert len(notes) == 2 and "part 1 of 2" in notes[0] and "part 2 of 2" in notes[1]
+
+
+def test_writer_reported_type_is_kept_with_code_blueprint(monkeypatch, env):
+    env[0].quiz_ai_planner = False
+
+    def write(req, n):
+        p = payload(req)
+        return reply({"questions": [
+            {"slot_id": s["id"], "type": "matching", **make_question(f"Question on {TOPICS[s['id']]} number {s['id']}")}
+            for s in p["slots"]
+        ]})
+
+    install(monkeypatch, env, write=write)
+    assert {q.question_type for q in run(3)} == {"matching"}
+
+
+@pytest.mark.parametrize("count", [1, 3, 5, 10, 15, 20])
+def test_code_blueprint_structure(count):
+    source = "जीव के दो भेद हैं - त्रस और स्थावर।"
+    slots = qg._code_blueprint(count, source)
+    types = [s.type for s in slots]
+    difficulty = [s.difficulty for s in slots]
+    mix = qg._difficulty_mix(count)
+    assert len(slots) == count
+    assert difficulty.count("easy") == mix["easy"] and difficulty.count("hard") == mix["hard"]
+    assert types[0] == "classification"
+    assert len(set(types)) >= min(count, 5)
+    assert max(types.count(t) for t in set(types)) <= max(2, -(-count // 4))
+    assert types.count("number") <= max(0, count // 10)
+    hard_type_slots = sum(t in qg._HARD_TYPES for t in types)
+    assert sum(t in qg._HARD_TYPES for t, d in zip(types, difficulty) if d == "hard") == min(mix["hard"], hard_type_slots)
+
+
+def test_code_blueprint_has_no_classification_without_one_in_the_lesson():
+    assert "classification" not in [s.type for s in qg._code_blueprint(10, "Ahimsa means non-violence.")]

@@ -19,8 +19,11 @@ class Settings(BaseSettings):
     quiz_ai_batch_size: int = 5
     quiz_ai_reasoning_effort: str | None = None
     quiz_ai_timeout_seconds: float = 120.0
-    # Planner + reviewer agents around the writers; False = plain parallel writers only.
+    # Reviewer agent (and the planner, if enabled) around the writers; False = writers only.
     quiz_ai_agentic: bool = True
+    # Extra planner request that picks every question's point up front. Off by default: the code-built
+    # blueprint gives the same structure without the extra request (the planner was the slowest step on Gemini).
+    quiz_ai_planner: bool = False
     # Whole generation request must finish within this; the review or top-up is skipped if time runs short.
     quiz_ai_total_budget_seconds: float = 240.0
     # Writer calls run at once. Each quiz uses planner + writers + reviewer requests; lower it on low-quota keys.

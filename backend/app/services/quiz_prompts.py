@@ -88,9 +88,11 @@ WRITER_TASK = (
 )
 
 FREEFORM_WRITER_NOTE = (
-    "No blueprint is available: choose distinct points yourself, vary the question types listed in the system prompt, "
-    "include a classification (types/kinds) question when the source teaches one, and keep at "
-    "most the allowed number of easy questions given in 'difficulty_mix'."
+    "These slots fix only each question's type and difficulty; you choose the points. Before writing, pick one "
+    "distinct teachable point per slot, spread across the whole source with weight on the central ideas; no two "
+    "questions may test the same fact, list or definition, even from different angles. If a slot's type cannot be "
+    "written well from this source (e.g. there is no sequence to order), use the closest fitting type at the same "
+    "difficulty and report the type you used in 'type'. Never make a question easier than its slot's difficulty."
 )
 
 REVIEWER_TASK = (

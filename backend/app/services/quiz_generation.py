@@ -5,7 +5,7 @@ import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -73,6 +73,7 @@ _PLANNER_TIMEOUT_SECONDS = 60.0
 _MIN_SECONDS_FOR_REVIEW = 35.0
 _MIN_SECONDS_FOR_TOPUP = 25.0
 _FREE_POINT = "Any important point of the source that no other question in the paper tests."
+_CHOOSE = "(choose a distinct point yourself)"
 
 _OPTION_SHAPE = [
     {"key": "A", "text": "...", "is_correct": True},
@@ -345,6 +346,36 @@ def _plan(*, title: str, chapter: str | None, language: str, source_text: str, c
     return slots
 
 
+# Order in which a code-built blueprint hands out question types; easy slots take recall-friendly types.
+_BLUEPRINT_TYPES = ["classification", "application", "not_member", "statement", "reason", "concept", "matching", "fill_blank", "sequence", "number"]
+_EASY_TYPES = ["concept", "fill_blank", "number"]
+_HARD_TYPES = ["application", "statement", "not_member"]
+
+
+def _code_blueprint(count: int, source_text: str) -> list[Slot]:
+    """Type and difficulty for every question, decided in code (no model call); the writer picks the points.
+
+    Gives the same structure every time: the easy cap, a varied type mix, hard slots on the styles that need
+    thinking, and a types/kinds question whenever the lesson teaches a classification.
+    """
+    mix = _difficulty_mix(count)
+    order = [t for t in _BLUEPRINT_TYPES if t != "classification" or _CLASSIFICATION_WORDS.search(source_text)]
+    order = [t for t in order if t != "number" or count >= 10]
+    slots = [Slot(id=i + 1, type=order[i % len(order)], difficulty="medium", point=_CHOOSE) for i in range(count)]
+    _rebalance_types(slots, count)
+
+    def assign(level: str, n: int, preferred: list[str]) -> None:
+        # Preferred types first, then any slot still medium (short papers may lack the preferred types).
+        candidates = [s for s in slots if s.type in preferred] + [s for s in slots if s.type not in preferred]
+        for slot in candidates:
+            if n and slot.difficulty == "medium":
+                slot.difficulty, n = level, n - 1
+
+    assign("hard", mix["hard"], _HARD_TYPES)
+    assign("easy", mix["easy"], _EASY_TYPES)
+    return slots
+
+
 _CLASSIFICATION_WORDS = re.compile(r"भेद|प्रकार|types?\b|kinds?\b|categor|classif", re.IGNORECASE)
 _FLEXIBLE_TYPES = ["statement", "application", "reason", "concept"]
 
@@ -392,6 +423,7 @@ def _write(
     other_points: list[str],
     avoid: list[str],
     blueprint: bool,
+    focus: str | None = None,
 ) -> dict[int, GeneratedQuestion]:
     """Writer agent: one question per slot. Returns {slot_id: question}; may be missing slots."""
     payload = {
@@ -401,12 +433,18 @@ def _write(
         "required_question_count": len(slots),
         "slots": [asdict(slot) for slot in slots],
         "output_shape": {
-            "questions": [{"slot_id": slots[0].id, "question_text": "...", "explanation": "...", "options": _OPTION_SHAPE}],
+            "questions": [{
+                "slot_id": slots[0].id,
+                "type": slots[0].type or "concept",
+                "difficulty": slots[0].difficulty or "medium",
+                "question_text": "...",
+                "explanation": "...",
+                "options": _OPTION_SHAPE,
+            }],
         },
     }
     if not blueprint:
-        payload["note"] = FREEFORM_WRITER_NOTE
-        payload["difficulty_mix"] = _difficulty_mix(len(slots))
+        payload["note"] = FREEFORM_WRITER_NOTE + (f" {focus}" if focus else "")
     if other_points:
         payload["points_covered_by_other_questions_do_not_repeat"] = other_points
     if avoid:
@@ -427,7 +465,9 @@ def _write(
                 break
             slot_id = unclaimed[0]
         slot = by_id[slot_id]
-        question = _parse_question(raw, question_type=slot.type, difficulty=slot.difficulty)
+        # With a code blueprint the writer may switch to a better-fitting type; keep what it reports.
+        reported = raw.get("type") if not blueprint and raw.get("type") in QUESTION_TYPES else None
+        question = _parse_question(raw, question_type=reported or slot.type or None, difficulty=slot.difficulty or None)
         if question is None:
             continue
         unclaimed.remove(slot_id)
@@ -649,11 +689,12 @@ def _generate(
     deadline = started + settings.quiz_ai_total_budget_seconds
     common = {"title": title, "chapter": chapter, "language": language, "source_text": source_text}
 
-    # 1. Planner: the blueprint (distinct points, varied types, controlled difficulty).
-    slots = _plan(count=count, existing=existing, **common) if settings.quiz_ai_agentic else None
-    blueprint = slots is not None
+    # 1. Blueprint. By default it is built in code (types and difficulty; the writer picks the points),
+    #    which costs no request. QUIZ_AI_PLANNER=true asks a planner agent for the points as well.
+    slots = _plan(count=count, existing=existing, **common) if settings.quiz_ai_agentic and settings.quiz_ai_planner else None
+    blueprint = slots is not None  # True when the points themselves are planned
     if slots is None:
-        slots = [Slot(id=i + 1, type="", difficulty="", point=_FREE_POINT) for i in range(count)]
+        slots = _code_blueprint(count, source_text)
     t_plan = time.monotonic()
 
     # 2. Writers, in parallel. Small chunks keep each call short.
@@ -664,11 +705,12 @@ def _generate(
 
     def run(index: int) -> dict[int, GeneratedQuestion]:
         group = groups[index]
-        others = [s.point for g, other in enumerate(groups) if g != index for s in other if s.point != _FREE_POINT]
+        others = [s.point for g, other in enumerate(groups) if g != index for s in other if s.point not in (_FREE_POINT, _CHOOSE)]
+        focus = None
         if not blueprint and len(groups) > 1:
-            group = [Slot(id=s.id, type="", difficulty="", point=f"Focus mainly on part {index + 1} of {len(groups)} of the source text.") for s in group]
+            focus = f"Take your points mainly from part {index + 1} of {len(groups)} of the source (split into equal parts)."
         try:
-            return _write_with_retry(slots=group, other_points=others, avoid=existing, blueprint=blueprint, **common)
+            return _write_with_retry(slots=group, other_points=others, avoid=existing, blueprint=blueprint, focus=focus, **common)
         except QuizGenerationError as exc:
             errors.append(exc)
             return {}
@@ -709,9 +751,8 @@ def _generate(
 
     def fresh_slots(n: int, offset: int) -> list[Slot]:
         next_id = max(s.id for s in slots) + offset
-        if blueprint:
-            return _free_slots(n, next_id, questions)
-        return [Slot(id=next_id + i, type="", difficulty="", point=_FREE_POINT) for i in range(n)]
+        point = _FREE_POINT if blueprint else _CHOOSE
+        return [replace(slot, point=point) for slot in _free_slots(n, next_id, questions)]
 
     # 2b. Fill gaps before the review, so the reviewer always sees the whole paper: slots whose writer
     #     call failed (e.g. timed out) are re-written from the blueprint; duplicates get fresh points.
