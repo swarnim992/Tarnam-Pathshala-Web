@@ -278,7 +278,7 @@ def test_duplicate_across_writers_dropped_and_topped_up(monkeypatch, env):
         p = payload(req)
         out = []
         for s in p["slots"]:
-            text = f"Question on {TOPICS[s['id']]} item {s['id']}"
+            text = f"Question on {TOPICS[s['id'] % len(TOPICS)]} item {s['id']}"
             if s["id"] in (1, 4):
                 text = "What is the highest dharma in Jainism?" if s["id"] == 1 else "what is the highest dharma in jainism"
             out.append({"slot_id": s["id"], **make_question(text)})
@@ -533,3 +533,19 @@ def test_assess_reports_duplicates_types_and_positions():
     assert report["types"] == {"number": 2, "concept": 1} and report["distinct_types"] == 2
     assert report["difficulty"] == {"easy": 1, "medium": 1, "hard": 1}
     assert report["answer_positions"] == {"A": 3, "B": 0, "C": 0, "D": 0}
+
+
+def test_failed_writer_is_refilled_from_its_slots_before_review(monkeypatch, env):
+    def write(req, n):
+        if n == 1:
+            raise httpx.ReadTimeout("slow")
+        return write_reply(req, prefix=f"w{n} ")
+
+    install(monkeypatch, env, write=write)
+    result = run(6)
+    assert len(result) == 6
+    review = next(c for c in env[1] if c["task"] == "review")
+    assert len(payload(review["json"])["draft_paper"]) == 6
+    refill = [c for c in env[1] if c["task"] == "write"][-1]
+    assert all(s["point"].startswith("point") for s in payload(refill["json"])["slots"])
+    assert tasks(env)[-1] == "review"

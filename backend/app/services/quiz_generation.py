@@ -682,9 +682,44 @@ def _generate(
             results = list(pool.map(lambda i: contexts[i].run(run, i), range(len(groups))))
     written = {slot_id: q for result in results for slot_id, q in result.items()}
     questions = _drop_duplicates([written[s.id] for s in slots if s.id in written], existing_texts=existing)
-    t_write = time.monotonic()
     if not questions and errors:
         raise errors[0]
+
+    def top_up(fill_slots: list[Slot], reason: str) -> None:
+        """Write replacements, told what the paper already has. Skipped on quota or when time is short."""
+        nonlocal questions
+        if not fill_slots or any(isinstance(exc, QuizQuotaError) for exc in errors):
+            return
+        if deadline - time.monotonic() < _MIN_SECONDS_FOR_TOPUP:
+            logger.warning("AI quiz: no time left to replace %s question(s) (%s)", len(fill_slots), reason)
+            return
+        logger.info("AI quiz top-up (%s): have %s of %s", reason, len(questions), count)
+        try:
+            extra = _write_with_retry(
+                slots=fill_slots,
+                other_points=[],
+                avoid=existing + [q.question_text for q in questions],
+                blueprint=blueprint,
+                **common,
+            )
+        except QuizGenerationError as exc:
+            errors.append(exc)
+            return
+        questions += _drop_duplicates([extra[s.id] for s in fill_slots if s.id in extra], existing=questions, existing_texts=existing)
+
+    def fresh_slots(n: int, offset: int) -> list[Slot]:
+        next_id = max(s.id for s in slots) + offset
+        if blueprint:
+            return _free_slots(n, next_id, questions)
+        return [Slot(id=next_id + i, type="", difficulty="", point=_FREE_POINT) for i in range(n)]
+
+    # 2b. Fill gaps before the review, so the reviewer always sees the whole paper: slots whose writer
+    #     call failed (e.g. timed out) are re-written from the blueprint; duplicates get fresh points.
+    if len(questions) < count:
+        unwritten = [s for s in slots if s.id not in written]
+        fill = unwritten + fresh_slots(max(0, count - len(questions) - len(unwritten)), 100)
+        top_up(fill[: count - len(questions)], "missing after writers")
+    t_write = time.monotonic()
 
     # 3. Reviewer: the second examiner checks the whole paper together.
     remaining = deadline - time.monotonic()
@@ -702,26 +737,9 @@ def _generate(
         logger.warning("AI quiz: skipping review, %.0fs left in budget", remaining)
     t_review = time.monotonic()
 
-    # 4. Top-up for anything dropped or missing, told what the paper already has.
-    quota_hit = any(isinstance(exc, QuizQuotaError) for exc in errors)
-    if len(questions) < count and not quota_hit and deadline - time.monotonic() >= _MIN_SECONDS_FOR_TOPUP:
-        missing = count - len(questions)
-        logger.info("AI quiz needs a top-up call: have %s of %s", len(questions), count)
-        extra_slots = _free_slots(missing, len(slots) + 1, questions) if blueprint else [
-            Slot(id=len(slots) + 1 + i, type="", difficulty="", point=_FREE_POINT) for i in range(missing)
-        ]
-        try:
-            extra = _write_with_retry(
-                slots=extra_slots,
-                other_points=[],
-                avoid=existing + [q.question_text for q in questions],
-                blueprint=blueprint,
-                **common,
-            )
-        except QuizGenerationError as exc:
-            errors.append(exc)
-            extra = {}
-        questions += _drop_duplicates(list(extra.values()), existing=questions, existing_texts=existing)
+    # 4. Replace anything the reviewer dropped, on fresh points.
+    if len(questions) < count:
+        top_up(fresh_slots(count - len(questions), 200), "dropped in review")
 
     stages = {
         "plan": round(t_plan - started, 1),
