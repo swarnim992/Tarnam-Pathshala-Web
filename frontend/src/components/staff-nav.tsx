@@ -13,7 +13,7 @@ export function StaffNav({ lang, isAdmin }: { lang: Lang; isAdmin: boolean }) {
     { href: "/teacher/help", label: ts(lang, "navHelp"), active: pathname.startsWith("/teacher/help") },
     ...(isAdmin ? [{ href: "/admin", label: ts(lang, "navAdmin"), active: pathname.startsWith("/admin") }] : []),
   ];
-  return <nav aria-label="main" className="flex gap-2">
+  return <nav aria-label="main" className="flex shrink-0 gap-2">
     {items.map((item) => <Link key={item.href} href={item.href} className="chip" aria-current={item.active ? "true" : undefined}>{item.label}</Link>)}
   </nav>;
 }

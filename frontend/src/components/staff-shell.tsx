@@ -25,11 +25,11 @@ export function StaffShell({ lang, isAdmin, name, children }: { lang: Lang; isAd
         </div>
       </div>
       <div className="border-t border-[#F1E6D8]">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-2">
+        <div className="staff-bar mx-auto flex max-w-3xl items-center gap-2 px-4 py-2">
           <StaffNav lang={lang} isAdmin={isAdmin} />
-          <form action={signOut} className="ml-auto flex items-center gap-2">
-            <span className="hidden max-w-40 truncate text-base text-muted sm:inline">{name}</span>
-            <button type="submit" className="btn btn-outline btn-sm">{ts(lang, "signOut")}</button>
+          <form action={signOut} className="ml-auto flex shrink-0 items-center gap-2">
+            <span className="hidden max-w-40 truncate text-base text-muted md:inline">{name}</span>
+            <button type="submit" className="chip chip-out">{ts(lang, "signOut")}</button>
           </form>
         </div>
       </div>
