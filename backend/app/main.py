@@ -1,3 +1,6 @@
+import logging
+
+import app.core.startup_check  # noqa: F401  (must run first: logs startup diagnostics)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,6 +18,7 @@ from app.api.v1.routes.teachers import router as teachers_router
 from app.core.config import get_settings
 
 settings = get_settings()
+logging.getLogger("startup").info("App modules imported; ready to serve")
 app = FastAPI(
     title="Tarnam Pathshala API",
     version="0.1.0",
