@@ -67,6 +67,11 @@ body {font-size: 1.125rem; line-height: 1.45;}
 .field-label {display: block; font-weight: 700; font-size: 1.125rem; margin-bottom: .5rem;}
 .chip {display: inline-flex; align-items: center; min-height: 3rem; padding: .2rem 1rem; border-radius: 1.5rem; border: 1.5px solid #E7D6C2; background: #fff; font-weight: 600; font-size: 1.125rem; line-height: 1.2; color: #4A3426 !important; white-space: nowrap; text-decoration: none;}
 .chip[aria-current="true"], .chip[aria-checked="true"] {background: linear-gradient(135deg,#C2410C,#BE123C); color: #fff !important; border-color: transparent;}
+.chip-out {flex: none; cursor: pointer; font-family: inherit; color: #6B1D1D !important;}
+.staff-bar {overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;}
+.staff-bar::-webkit-scrollbar {display: none;}
+.staff-bar .chip {flex: none; min-height: 2.75rem; padding: .2rem .9rem;}
+@media (max-width: 30rem) {.staff-bar {gap: .25rem; padding-left: .5rem; padding-right: .5rem;} .staff-bar .chip {padding: .2rem .5rem; font-size: 1rem;}}
 .tag {display: inline-block; background: #FDEBDD; color: #8A2A06; border-radius: 1rem; padding: .1rem .85rem; font-size: 1rem; font-weight: 600;}
 .tp {display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .75rem; border-radius: 1rem; background: #E7F5EC; color: #11602F; font-weight: 600; font-size: .9375rem;}
 .ai-chip {display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .8rem .15rem .5rem; border-radius: 1rem; border: 1.5px solid transparent; background: linear-gradient(#fff,#fff) padding-box, linear-gradient(135deg,#E8731A,#D9485F) border-box; font-weight: 600; font-size: .9375rem; color: #9A2A0A;}
