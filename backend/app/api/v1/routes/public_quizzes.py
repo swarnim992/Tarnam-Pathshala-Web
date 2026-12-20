@@ -234,16 +234,14 @@ def monthly_leaderboard(
     start = datetime(year, mon, 1, tzinfo=IST)
     end = datetime(year + (mon == 12), mon % 12 + 1, 1, tzinfo=IST)
     opens_at = func.coalesce(Quiz.starts_at, QuizVersion.published_at)
-    total = func.sum(QuizAttempt.score)
-    statement = (
+    # A re-released quiz and its earlier versions count once per student: their best score.
+    family = func.coalesce(Quiz.released_from_quiz_id, Quiz.id)
+    best = (
         select(
-            Participant.id,
-            Participant.full_name,
-            total.label("total_score"),
-            func.sum(QuizAttempt.question_count).label("total_questions"),
-            func.count(QuizAttempt.id).label("quizzes_taken"),
+            QuizAttempt.participant_id.label("participant_id"),
+            func.max(QuizAttempt.score).label("score"),
+            func.max(QuizAttempt.question_count).label("question_count"),
         )
-        .join(QuizAttempt, QuizAttempt.participant_id == Participant.id)
         .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
         .join(QuizVersion, QuizVersion.id == Quiz.current_version_id)
         .where(
@@ -255,15 +253,27 @@ def monthly_leaderboard(
         )
     )
     if classroom_id == "public":
-        statement = statement.where(Quiz.classroom_id.is_(None))
+        best = best.where(Quiz.classroom_id.is_(None))
     elif classroom_id:
         try:
-            statement = statement.where(Quiz.classroom_id == UUID(classroom_id))
+            best = best.where(Quiz.classroom_id == UUID(classroom_id))
         except ValueError:
             raise HTTPException(status_code=422, detail="classroom_id must be a class id or 'public'.") from None
+    best = best.group_by(QuizAttempt.participant_id, family).subquery()
+    total = func.sum(best.c.score)
+    statement = (
+        select(
+            Participant.id,
+            Participant.full_name,
+            total.label("total_score"),
+            func.sum(best.c.question_count).label("total_questions"),
+            func.count().label("quizzes_taken"),
+        )
+        .join(best, best.c.participant_id == Participant.id)
+    )
     rows = db.execute(
         statement.group_by(Participant.id, Participant.full_name)
-        .order_by(total.desc(), func.count(QuizAttempt.id).desc(), Participant.full_name.asc())
+        .order_by(total.desc(), func.count().desc(), Participant.full_name.asc())
         .limit(50)
     ).all()
     return MonthlyLeaderboardResponse(

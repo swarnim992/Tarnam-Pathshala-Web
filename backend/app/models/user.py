@@ -109,7 +109,11 @@ class Quiz(Base):
     classroom_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("classrooms.id", ondelete="SET NULL"), index=True)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    # "Whole day": closes at 23:59 India time on the day it opens, wherever that open time moves.
+    closes_end_of_day: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=text("false"))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set on a re-release: the first quiz of the family (never a chain), so versions group by one id.
+    released_from_quiz_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("quizzes.id", ondelete="SET NULL"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     owner: Mapped[User] = relationship(back_populates="quizzes")

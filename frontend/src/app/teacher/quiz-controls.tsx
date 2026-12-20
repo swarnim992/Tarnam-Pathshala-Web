@@ -16,9 +16,9 @@ function Submit({ label, className }: { label: string; className: string }) {
 export function QuizActionButton({ lang, quizId, kind, label, confirmKey, returnTo = "/teacher", variant = "outline" }: {
   lang: Lang;
   quizId: string;
-  kind: "end" | "start" | "delete" | "copy";
+  kind: "end" | "start" | "delete" | "copy" | "publish";
   label: string;
-  confirmKey?: "confirmEnd" | "confirmDelete" | "confirmStart";
+  confirmKey?: "confirmEnd" | "confirmDelete" | "confirmStart" | "confirmPublishNow";
   returnTo?: string;
   variant?: "outline" | "danger" | "primary";
 }) {

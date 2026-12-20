@@ -18,10 +18,13 @@ The current public flow supersedes the room-code/OTP join flow described in the 
 - `POST /public/quizzes/{quiz_id}/attempts` — requires the opaque participant session; accepts `{ "answers": [{ "question_id": "uuid", "option_id": "uuid-or-null" }] }`; scores on the server and rejects a second attempt for the same participant profile and quiz and any attempt after the quiz has closed (409).
 - `GET /public/attempts/{attempt_id}` — own result only, requires the opaque participant session.
 - `POST /quizzes/{quiz_id}/end` — owner or super-admin closes an active quiz; it remains visible as past.
-- `POST /quizzes/{quiz_id}/start` — owner or super-admin opens a scheduled (upcoming) quiz early; a duration counts from that moment.
-- `POST /quizzes`, `PATCH /quizzes/{quiz_id}` accept `classroom_id` (null = public; 403 if a teacher is not assigned to the class, 422 if it is unknown/archived) and `duration_minutes` (1 to 20160). Responses include `classroom_name`, computed `state` (`draft|upcoming|active|past`) and `ends_at`.
+- `POST /quizzes/{quiz_id}/start` — owner or super-admin opens a scheduled (upcoming) quiz early; a duration counts from that moment, a whole-day quiz still closes at 23:59 India time.
+- `POST /quizzes/{quiz_id}/timing` `{starts_at?, duration_minutes?, closes_end_of_day?}` — owner or super-admin changes the timing of a published quiz that has not closed. Scheduled quiz: `starts_at` (future, or null = open now) and the closing rule may change. Open quiz: only the closing rule; changing `starts_at` is `409`. A closing time already passed is `422`; a closed quiz is `409` (release it again instead).
+- `POST /quizzes/{quiz_id}/publish` accepts `start_now: true` to ignore a saved start time. A saved start time that has already passed also opens the quiz at publish time.
+- `POST /quizzes/{quiz_id}/duplicate` on a published quiz is a re-release: the new draft gets `released_from_quiz_id` (the family's first quiz). Quiz responses include `released_from_quiz_id`, `released_from_title`, `release_number` (1 = first), `opens_at` and `closes_end_of_day`.
+- `POST /quizzes`, `PATCH /quizzes/{quiz_id}` accept `classroom_id` (null = public; 403 if a teacher is not assigned to the class, 422 if it is unknown/archived), `duration_minutes` (1 to 20160) and `closes_end_of_day` ("whole day"; clears the duration). Responses include `classroom_name`, computed `state` (`draft|upcoming|active|past`) and `ends_at`.
 
-Timing is computed on read: a quiz opens at `starts_at` (or publish time), and closes at open time + `duration_minutes` if set, or when ended manually.
+Timing is computed on read: a quiz opens at `starts_at` (or publish time), and closes at 23:59 India time that day if `closes_end_of_day`, else at open time + `duration_minutes` if set, or when ended manually. The monthly leaderboard counts each participant's best score once per re-release family.
 
 There is no public room-code, password, or hidden-quiz workflow in the current MVP. The timed room endpoints below are planned and not yet implemented.
 

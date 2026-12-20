@@ -5,10 +5,10 @@ import { SparkleIcon } from "@/components/icons";
 import { SBi } from "@/components/sbi";
 import { TeacherContentLoading } from "@/app/teacher/loading-content";
 import { QuizActionButton, ShareToggle } from "@/app/teacher/quiz-controls";
-import { requireStaff, staffFetch, type StaffQuiz } from "@/lib/staff";
+import { isForgotten, requireStaff, staffFetch, type StaffQuiz } from "@/lib/staff";
 import { formatClock, formatDayTime } from "@/lib/format";
 import { getLang, type Lang } from "@/lib/i18n";
-import { ts } from "@/lib/i18n/staff";
+import { ts, versionOf } from "@/lib/i18n/staff";
 
 function classLabel(quiz: StaffQuiz, lang: Lang) {
   return quiz.classroom_name ?? ts(lang, "public");
@@ -20,7 +20,11 @@ function Meta({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
   if (quiz.state === "active") parts.push(quiz.ends_at ? (lang === "hi" ? `${formatClock(quiz.ends_at, lang)} ${ts(lang, "until")}` : `${ts(lang, "until")} ${formatClock(quiz.ends_at, lang)}`) : ts(lang, "openTillEnd"));
   if (quiz.state === "past" && quiz.ends_at) parts.push(formatDayTime(quiz.ends_at, now, lang));
   if (quiz.state === "past" || quiz.state === "active") parts.push(`${quiz.participant_count} ${ts(lang, "participated")}`);
-  return <span className="muted block">{parts.join(" · ")}</span>;
+  const version = versionOf(lang, quiz);
+  return <>
+    {version && <span className="tag self-start">{version}</span>}
+    <span className="muted block">{parts.join(" · ")}</span>
+  </>;
 }
 
 function Row({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
@@ -28,13 +32,15 @@ function Row({ quiz, lang, now }: { quiz: StaffQuiz; lang: Lang; now: Date }) {
   return <article className="row-col">
     <Link href={draft ? `/teacher/quizzes/${quiz.id}/review` : `/teacher/quizzes/${quiz.id}`} className="block text-[1.25rem] font-semibold leading-snug">{quiz.title}</Link>
     <Meta quiz={quiz} lang={lang} now={now} />
+    {isForgotten(quiz, now) && <p className="ex">{ts(lang, "openLong")}</p>}
     <div className="actions">
       {quiz.state === "active" && <ShareToggle lang={lang} quizId={quiz.id} title={quiz.title} />}
       {quiz.state === "active" && <QuizActionButton lang={lang} quizId={quiz.id} kind="end" label={ts(lang, "end")} confirmKey="confirmEnd" variant="danger" />}
       {quiz.state === "upcoming" && <QuizActionButton lang={lang} quizId={quiz.id} kind="start" label={ts(lang, "startNow")} confirmKey="confirmStart" variant="primary" />}
-      {draft && <Link href={`/teacher/quizzes/${quiz.id}/review`} className="btn btn-sm">{ts(lang, "edit")}</Link>}
+      {draft && <QuizActionButton lang={lang} quizId={quiz.id} kind="publish" label={ts(lang, "publishNow")} confirmKey="confirmPublishNow" variant="primary" />}
+      {draft && <Link href={`/teacher/quizzes/${quiz.id}/review`} className="btn btn-sm btn-outline">{ts(lang, "edit")}</Link>}
       {!draft && <Link href={`/teacher/quizzes/${quiz.id}`} className="btn btn-sm btn-outline">{ts(lang, "results")}</Link>}
-      <QuizActionButton lang={lang} quizId={quiz.id} kind="copy" label={ts(lang, "copy")} />
+      <QuizActionButton lang={lang} quizId={quiz.id} kind="copy" label={ts(lang, draft ? "copy" : "releaseAgain")} />
       <QuizActionButton lang={lang} quizId={quiz.id} kind="delete" label={ts(lang, "del")} confirmKey="confirmDelete" variant="danger" />
     </div>
   </article>;

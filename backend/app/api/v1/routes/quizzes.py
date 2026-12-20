@@ -37,6 +37,7 @@ from app.schemas.quiz import (
     QuizPatch,
     QuizRead,
     QuizPublishRequest,
+    QuizTimingUpdate,
     QuizSourceEnvelope,
     QuizSourceListEnvelope,
     QuizSourceRead,
@@ -45,8 +46,8 @@ from app.schemas.quiz import (
     QuizVersionRead,
     SourceTextCreate,
 )
-from app.services.quiz_timing import quiz_closes_at, quiz_state
-from app.services.quiz_generation import QuizGenerationError, QuizQuotaError, fallback_title, generate_questions, suggest_title
+from app.services.quiz_timing import quiz_closes_at, quiz_opens_at, quiz_state
+from app.services.quiz_generation import QuizBusyError, QuizGenerationError, QuizQuotaError, fallback_title, generate_questions, suggest_title
 from app.services.text_extraction import TextExtractionError, extract_text_from_image
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
@@ -104,8 +105,29 @@ def serialize_quiz(quiz: Quiz) -> QuizRead:
         read.state = "draft"
     else:
         read.state = quiz_state(quiz, published_at, datetime.now(timezone.utc))
-        read.ends_at = quiz_closes_at(quiz, published_at)
+        read.opens_at = quiz_opens_at(quiz, published_at)
+        read.ends_at = quiz.ended_at or quiz_closes_at(quiz, published_at)
     return read
+
+
+def attach_release_info(db: Session, reads: list[QuizRead]) -> None:
+    """For re-released quizzes: the first quiz's title and this quiz's number in the family (1 = first)."""
+    families = {item.released_from_quiz_id for item in reads if item.released_from_quiz_id is not None}
+    if not families:
+        return
+    titles = dict(db.execute(select(Quiz.id, Quiz.title).where(Quiz.id.in_(families))).all())
+    members: dict[UUID, list[tuple[datetime, UUID]]] = {}
+    for root, created_at, quiz_id in db.execute(
+        select(Quiz.released_from_quiz_id, Quiz.created_at, Quiz.id).where(Quiz.released_from_quiz_id.in_(families))
+    ).all():
+        members.setdefault(root, []).append((created_at, quiz_id))
+    for item in reads:
+        root = item.released_from_quiz_id
+        if root is None:
+            continue
+        item.released_from_title = titles.get(root)
+        ordered = [quiz_id for _, quiz_id in sorted(members.get(root, []))]
+        item.release_number = ordered.index(item.id) + 2 if item.id in ordered else 2
 
 
 def attach_participant_counts(db: Session, reads: list[QuizRead]) -> None:
@@ -125,6 +147,7 @@ def attach_participant_counts(db: Session, reads: list[QuizRead]) -> None:
 def serialize_quiz_with_counts(db: Session, quiz: Quiz) -> QuizRead:
     read = serialize_quiz(quiz)
     attach_participant_counts(db, [read])
+    attach_release_info(db, [read])
     return read
 
 
@@ -149,7 +172,10 @@ def create_quiz(
     user: User = Depends(get_current_user),
 ) -> QuizEnvelope:
     validate_class_tag(db, user, payload.classroom_id)
-    quiz = Quiz(owner_teacher_id=user.id, **payload.model_dump())
+    fields = payload.model_dump()
+    if fields["closes_end_of_day"]:
+        fields["duration_minutes"] = None
+    quiz = Quiz(owner_teacher_id=user.id, **fields)
     db.add(quiz)
     db.commit()
     db.refresh(quiz)
@@ -179,6 +205,7 @@ def list_quizzes(
     ).all()
     reads = [serialize_quiz(quiz) for quiz in items]
     attach_participant_counts(db, reads)
+    attach_release_info(db, reads)
     return QuizListEnvelope(
         data=reads,
         meta=PaginationMeta(page=page, page_size=page_size, total=total),
@@ -220,6 +247,12 @@ def update_quiz(
     changes = payload.model_dump(exclude={"version"}, exclude_unset=True)
     if changes.get("title", "not-provided") is None or changes.get("language", "not-provided") is None:
         raise HTTPException(status_code=422, detail="Title and language cannot be null.")
+    if "closes_end_of_day" in changes and changes["closes_end_of_day"] is None:
+        del changes["closes_end_of_day"]
+    if changes.get("closes_end_of_day"):
+        changes["duration_minutes"] = None
+    elif changes.get("duration_minutes") is not None:
+        changes["closes_end_of_day"] = False
     if changes.get("classroom_id") is not None and changes["classroom_id"] != quiz.classroom_id:
         validate_class_tag(db, user, changes["classroom_id"])
     result = db.execute(
@@ -397,6 +430,8 @@ def publish_quiz(
         if question.source_id not in source_labels:
             raise HTTPException(status_code=409, detail="Assign a saved source to every question before publishing.")
 
+    if payload.start_now or (quiz.starts_at is not None and quiz.starts_at <= datetime.now(timezone.utc)):
+        quiz.starts_at = None  # open at publish time; a saved start that has passed also means "now"
     bump_quiz_version(db, quiz.id, payload.quiz_version)
     previous_number = db.scalar(select(func.max(QuizVersion.version_number)).where(QuizVersion.quiz_id == quiz.id)) or 0
     version = QuizVersion(
@@ -445,7 +480,8 @@ def duplicate_quiz(
 ) -> QuizEnvelope:
     """Copy a quiz (any state) into a new draft owned by the caller: metadata, sources, questions and options.
 
-    Timing is not copied. The class tag is kept only when the caller may still use it.
+    Copying a published quiz is a re-release: the copy records the family's first quiz in
+    ``released_from_quiz_id``. Timing is not copied. The class tag is kept only when the caller may still use it.
     """
     original = get_visible_quiz(db, user, quiz_id)
     classroom_id = original.classroom_id
@@ -461,6 +497,7 @@ def duplicate_quiz(
         language=original.language,
         chapter=original.chapter,
         classroom_id=classroom_id,
+        released_from_quiz_id=original.released_from_quiz_id or (original.id if original.status != "draft" else None),
     )
     source_map: dict[UUID, QuizSource] = {}
     for source in original.sources:
@@ -539,7 +576,7 @@ def start_quiz_now(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> QuizEnvelope:
-    """Open a scheduled (upcoming) quiz early. A duration, if set, counts from now."""
+    """Open a scheduled (upcoming) quiz early. A duration counts from now; "whole day" still ends at 23:59 today."""
     quiz = get_visible_quiz(db, user, quiz_id)
     if quiz.status != "published" or quiz.current_version_id is None:
         raise HTTPException(status_code=409, detail="Only a published quiz can be started.")
@@ -550,6 +587,41 @@ def start_quiz_now(
     db.commit()
     db.refresh(quiz)
     return QuizEnvelope(data=serialize_quiz(quiz))
+
+
+@router.post("/{quiz_id}/timing", response_model=QuizEnvelope)
+def update_quiz_timing(
+    quiz_id: UUID,
+    payload: QuizTimingUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizEnvelope:
+    """Change the timing of a published quiz that has not closed. Questions and title stay as published."""
+    quiz = get_visible_quiz(db, user, quiz_id)
+    if quiz.status != "published" or quiz.current_version_id is None:
+        raise HTTPException(status_code=409, detail="Only a published quiz that has not closed can be re-timed.")
+    now = datetime.now(timezone.utc)
+    published_at = quiz.current_version.published_at
+    state = quiz_state(quiz, published_at, now)
+    if state == "past":
+        raise HTTPException(status_code=409, detail="This quiz has already closed. Release it again instead.")
+    if state == "upcoming":
+        if payload.starts_at is None or payload.starts_at <= now:
+            quiz.starts_at = now  # open it now
+        else:
+            quiz.starts_at = payload.starts_at
+    elif "starts_at" in payload.model_fields_set and payload.starts_at != quiz_opens_at(quiz, published_at):
+        raise HTTPException(status_code=409, detail="This quiz is already open. Only its closing time can change.")
+    quiz.closes_end_of_day = payload.closes_end_of_day
+    quiz.duration_minutes = None if payload.closes_end_of_day else payload.duration_minutes
+    closes_at = quiz_closes_at(quiz, published_at)
+    if closes_at is not None and closes_at <= now:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="The new closing time has already passed.")
+    quiz.version += 1
+    db.commit()
+    db.refresh(quiz)
+    return QuizEnvelope(data=serialize_quiz_with_counts(db, quiz))
 
 
 @router.get("/{quiz_id}/versions", response_model=QuizVersionListEnvelope)
